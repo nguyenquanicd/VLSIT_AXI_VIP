@@ -9,5 +9,6 @@ package axi_vip_pkg;
   `include "axi_coverage.svh"
   `include "axi_agent.svh"
   `include "axi_seq.svh"
+  `include "axi_library.svh"
   `include "axi_responder.svh"
 endpackage

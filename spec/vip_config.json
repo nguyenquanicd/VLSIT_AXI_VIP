@@ -77,5 +77,25 @@
   "peer_features": "Queued wide AXI target with independent AW, W, AR, B and R channels",
   "peer_constraints": "Every accepted request needs a reply. Missing read words and codes default to zero. Malformed requests return SLVERR. Reset cancels outstanding tickets.",
   "decoder": "AXI burst reconstruction across five channels",
-  "decoder_config": "The standard interface decodes 32-bit data and four-bit IDs. Connect the wide target API separately for other widths."
+  "decoder_config": "The standard interface decodes 32-bit data and four-bit IDs. Connect the wide target API separately for other widths.",
+  "stimulus_classes": [
+    "axi_block_seq",
+    "axi_read_seq",
+    "axi_write_seq",
+    "axi_fixed_seq",
+    "axi_increment_seq",
+    "axi_wrap_seq",
+    "axi_exclusive_seq",
+    "axi_page_end_seq",
+    "axi_window_seq",
+    "axi_error_seq"
+  ],
+  "observed_coverpoints": [
+    "write_en",
+    "burst",
+    "size",
+    "exclusive",
+    "id"
+  ],
+  "injection": "RESERVED_BURST"
 }

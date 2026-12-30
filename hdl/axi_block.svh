@@ -152,7 +152,7 @@ task automatic burst_window(input bit wr,input bit [31:0] addresses[$],
     end
     begin
       logic [3:0] id;
-      bready=wr; rready=!wr;
+      if(wr) bready=1; else rready=1;
       repeat(wr?n:total) begin
         do sample_edge(); while((wr?bvalid:rvalid)!==1);
         id=wr?bid:rid;
@@ -165,7 +165,7 @@ task automatic burst_window(input bit wr,input bit [31:0] addresses[$],
           if(rlast!==done[id]) $fatal(1,"AXI RLAST");
         end
       end
-      tick(); bready=0; rready=0;
+      tick(); if(wr) bready=0; else rready=0;
     end
   join
 endtask

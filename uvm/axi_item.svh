@@ -4,6 +4,9 @@ class axi_item extends uvm_sequence_item;
   rand bit [31:0] data;
   rand bit write;
   logic [31:0] result;
+  typedef enum {NO_FAULT,RESERVED_BURST} injection_e;
+  injection_e inj=NO_FAULT;
+  string exp_chk_id;
   bit aborted;
   bit extended_mode;
   bit exclusive;
@@ -29,6 +32,7 @@ class axi_item extends uvm_sequence_item;
       return;
     end
     super.do_copy(rhs);
+    inj=source.inj; exp_chk_id=source.exp_chk_id;
     addr=source.addr;
     data=source.data;
     write=source.write;
@@ -181,4 +185,40 @@ class axi_sample extends uvm_sequence_item;
   logic arlock;
   time stamp;
   function new(string name="axi_sample"); super.new(name); endfunction
+endclass
+
+class axi_window_item extends axi_item;
+  `uvm_object_utils(axi_window_item)
+  bit [31:0] read_addresses[$],write_addresses[$];
+  int unsigned read_lengths[$],write_lengths[$];
+  logic [31:0] read_data[$];
+  logic [1:0] read_codes[$],write_codes[$];
+  function new(string name="axi_window_item");
+    super.new(name);
+    extended_mode=1;
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    axi_window_item src;
+    if(!$cast(src,rhs)) `uvm_fatal("WINDOW","Expected a window item")
+    super.do_copy(rhs);
+    read_addresses=src.read_addresses;
+    write_addresses=src.write_addresses;
+    read_lengths=src.read_lengths;
+    write_lengths=src.write_lengths;
+    read_data=src.read_data;
+    read_codes=src.read_codes;
+    write_codes=src.write_codes;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    axi_window_item other;
+    if(!$cast(other,rhs) || other==null) return 0;
+    if(read_addresses!==other.read_addresses) return 0;
+    if(write_addresses!==other.write_addresses) return 0;
+    if(read_lengths!==other.read_lengths) return 0;
+    if(write_lengths!==other.write_lengths) return 0;
+    if(read_data!==other.read_data) return 0;
+    if(read_codes!==other.read_codes) return 0;
+    if(write_codes!==other.write_codes) return 0;
+    return super.do_compare(rhs,comparer);
+  endfunction
 endclass

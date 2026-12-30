@@ -36,4 +36,8 @@ interface axi_checker(
     wvalid && !wready |=> wvalid && $stable({wdata,wstrb,wlast})) else $error(axi_chk_pkg::CHECK_ID);
   c_axi_activity: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
     (awvalid && awready) || (wvalid && wready) || (bvalid && bready) || (arvalid && arready) || (rvalid && rready));
+  a_axi_002: assert property (@(posedge clk) disable iff (rst_n!==1'b1)
+    (awvalid) |-> (awburst inside {0,1,2})) else $error(axi_chk_pkg::FAULT_ID);
+  c_axi_fault_condition: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
+    (awvalid));
 endinterface
