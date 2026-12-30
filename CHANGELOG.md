@@ -5,3 +5,8 @@ Initial unverified initiator and pin monitor preview.
 ## Unreleased block API
 
 Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels. Verification deferred.
+
+
+## Responder extension
+
+Queued AXI4 target with concurrent read/write, per-ID response routing, narrow and unaligned lane support, lock metadata and exclusive response injection. [Integration and limitations](spec/responder.md). Verification deferred.

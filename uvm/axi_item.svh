@@ -6,6 +6,7 @@ class axi_item extends uvm_sequence_item;
   logic [31:0] result;
   bit aborted;
   bit extended_mode;
+  bit exclusive;
   logic [31:0] words[$], masks[$], responses[$];
   int unsigned status;
   int unsigned opt_addr = 0;

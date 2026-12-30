@@ -2,7 +2,7 @@
 
 **Development preview · NOT_RUN · no approved gates**
 
-Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels. Deferred scope includes One burst in flight, no exclusive or unaligned transactions, no coherency extensions.
+Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels. See [current limits](spec/responder.md).
 
 [Draft contract](spec/axi_vip_spec.md) · [Interface and transfer task](hdl/axi_if.sv) · [Active example](examples/quickstart/axi_quickstart.sv) · [Passive example](examples/passive/axi_passive.sv)
 
@@ -17,3 +17,13 @@ The preview configuration documents the source interface. It has not been approv
 ## Extended transfers
 
 [Block API, protocol options and limitations](spec/block_api.md) · Development source, verification deferred.
+
+
+## Responder extension
+
+Queued AXI4 target with concurrent read/write, per-ID response routing, narrow and unaligned lane support, lock metadata and exclusive response injection. [Integration and limitations](spec/responder.md). Verification deferred.
+
+
+Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
+
+**Current limits** — No snoop channels, automatic exclusive reservation tracking, or multiple concurrent multi-beat host bursts.

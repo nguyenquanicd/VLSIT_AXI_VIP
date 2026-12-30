@@ -20,4 +20,11 @@ One queue entry per beat, already positioned on bus lanes. Size is log2(bytes). 
 
 Status 0 indicates task completion, 1 rejects an invalid option or length, 2 reports a bus or frame error, 3 reports busy or arbitration loss, and 4 reports reset or watchdog expiry. Inspect responses and words after the sequence finishes. A partial result following reset is invalid. Increase cfg.max_cycles for long transfers.
 
-Deferred scope — One burst in flight, no exclusive or unaligned transactions, no coherency extensions. This is an unqualified source extension. Pin samples are available through monitor.samples. They do not constitute a protocol decoder or compliance evidence.
+The initial single-role scope is extended below. This is an unqualified source extension. Pin samples are available through monitor.samples. They do not constitute a protocol decoder or compliance evidence.
+
+
+## Updated scope
+
+AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows. Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
+
+No snoop channels, automatic exclusive reservation tracking, or multiple concurrent multi-beat host bursts. See [responder usage](responder.md).

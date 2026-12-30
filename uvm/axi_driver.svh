@@ -16,7 +16,7 @@ class axi_driver extends uvm_driver #(axi_item);
           fork
             begin
               if(req.extended_mode)
-                cfg.vif.transfer_block(req.opt_addr, req.opt_write, req.opt_id, req.opt_size, req.opt_burst, req.opt_prot, req.opt_cache, req.opt_qos, req.opt_region,
+                cfg.vif.transfer_block(req.exclusive, req.opt_addr, req.opt_write, req.opt_id, req.opt_size, req.opt_burst, req.opt_prot, req.opt_cache, req.opt_qos, req.opt_region,
                                        req.words,req.masks,req.responses,req.status);
               else cfg.vif.transfer(req.addr, req.data, req.write, req.result);
               done=1;
