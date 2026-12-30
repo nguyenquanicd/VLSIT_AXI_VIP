@@ -22,7 +22,7 @@ Use read_replies for AR, replies for B. In FIFO mode responses follow acceptance
 
 ## Limits
 
-AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one. See [extension API](extensions.md) for details. No qualification results.
+AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. Set order_overlaps on axi_wide_if to serialize overlapping read/write and write/write bursts within a window. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 

@@ -27,3 +27,8 @@ Each service uses the existing active driver's hooks and watchdog. Configure all
 
 
 Runtime qualification remains deferred.
+
+
+## Wide AXI dependency scheduling
+
+See [ordered windows](ordering.md) for overlapping accesses with different IDs.

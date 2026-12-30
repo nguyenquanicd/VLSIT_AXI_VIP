@@ -276,6 +276,19 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     span=op.beats.size()*(1<<op.size);
     return op.beats.size() inside {1,2,4,8,16} && span<=128 && op.address%span==0;
   endfunction
+  // Configure before launching the window. Both the UVM and pin APIs use it.
+  bit order_overlaps=0;
+  typedef struct packed {bit [AW-1:0] low,high;} extent_t;
+  function automatic extent_t extent(input operation_t op);
+    int unsigned width,span;
+    extent_t r;
+    width=1<<op.size;
+    span=width*(op.kind==0?1:op.beats.size());
+    r.low=op.address;
+    if(op.kind==2) r.low-=op.address%span;
+    r.high=r.low-r.low%width+span-1;
+    return r;
+  endfunction
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
                               output int status);
     attributes_t defaults[$];
@@ -285,6 +298,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
       input attributes_t attributes[$],input int unsigned timeout,output int status);
     typedef int indices_t[$];
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
+    indices_t predecessors[];
+    extent_t spans[];
+    bit retired[];
     int nr,nw;
     bit done,fault;
     status=1; nr=0; nw=0;
@@ -295,6 +311,19 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
       if(attributes[i].exclusive && !legal_exclusive(ops[i])) return;
       if(ops[i].write_en) nw++; else nr++;
     end
+    predecessors=new[ops.size()];
+    retired=new[ops.size()];
+    if(order_overlaps) begin
+      spans=new[ops.size()];
+      foreach(ops[i]) begin
+        spans[i]=extent(ops[i]);
+        for(int j=0;j<i;j++) begin
+          if(!(ops[i].write_en || ops[j].write_en)) continue;
+          if(spans[i].low<=spans[j].high && spans[j].low<=spans[i].high)
+            predecessors[i].push_back(j);
+        end
+      end
+    end
     foreach(ops[i]) ops[i].responses.delete();
     status=0;
     fork begin
@@ -304,6 +333,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
           fork
             begin
               foreach(ops[i]) if(ops[i].write_en) begin
+                for(int k=0;k<predecessors[i].size();k++)
+                  while(!retired[predecessors[i][k]]) @(negedge clk);
                 awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
                 awlen=ops[i].beats.size()-1; awburst=ops[i].kind;
                 {awprot,awcache,awqos,awregion,awlock}=attributes[i];
@@ -316,6 +347,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
             end
             begin
               foreach(ops[i]) if(ops[i].write_en) begin
+                for(int k=0;k<predecessors[i].size();k++)
+                  while(!retired[predecessors[i][k]]) @(negedge clk);
                 for(int j=0;j<ops[i].beats.size();j++) begin
                   wvalid=1; wdata=ops[i].beats[j]; wlast=j+1==ops[i].beats.size();
                   wstrb=ops[i].strobes.size()?ops[i].strobes[j]:operation_lanes(ops[i],j);
@@ -335,12 +368,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 end
                 index=write_ids[bid].pop_front();
                 ops[index].responses.push_back(bresp);
+                retired[index]=1;
                 if(bresp!==0 && !(attributes[index].exclusive && bresp===1)) status=2;
               end
               @(negedge clk); bready=0;
             end
             begin
               foreach(ops[i]) if(!ops[i].write_en) begin
+                for(int k=0;k<predecessors[i].size();k++)
+                  while(!retired[predecessors[i][k]]) @(negedge clk);
                 arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
                 arburst=ops[i].kind; arlen=ops[i].beats.size()-1;
                 {arprot,arcache,arqos,arregion,arlock}=attributes[i];
@@ -363,7 +399,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
                 if(rresp!==0 && !(attributes[index].exclusive && rresp===1)) status=2;
                 if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
-                if(rlast) begin void'(read_ids[rid].pop_front()); nr--; end
+                if(rlast) begin
+                  void'(read_ids[rid].pop_front()); nr--; retired[index]=1;
+                end
               end
               @(negedge clk); rready=0;
             end

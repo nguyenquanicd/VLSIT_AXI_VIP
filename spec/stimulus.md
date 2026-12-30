@@ -50,3 +50,8 @@ Observed fields include write_en, burst, size, exclusive, id. These are coverage
 ## Sequenced operations
 
 See [multi-step UVM operations](services.md) for command fields and an example.
+
+
+## Wide AXI dependency scheduling
+
+See [ordered windows](ordering.md) for overlapping accesses with different IDs.

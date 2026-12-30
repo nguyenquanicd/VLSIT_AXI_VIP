@@ -51,3 +51,8 @@ endfunction
 ~~~
 
 The example is a compilation reference. Runtime qualification is deferred.
+
+
+## Wide AXI dependency scheduling
+
+See [ordered windows](ordering.md) for overlapping accesses with different IDs.

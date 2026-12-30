@@ -3,7 +3,7 @@
   "tag": "axi",
   "protocol": "AXI4",
   "scope": "Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels",
-  "deferred": "AW 12\u201364, power-of-two DW 8\u20131024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one.",
+  "deferred": "AW 12\u201364, power-of-two DW 8\u20131024. Submit legal bursts per 4 KiB region. Set order_overlaps on axi_wide_if to serialize overlapping read/write and write/write bursts within a window.",
   "outputs": {
     "awaddr": 32,
     "awvalid": 1,

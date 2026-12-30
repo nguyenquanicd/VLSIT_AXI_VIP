@@ -26,7 +26,7 @@ Queued AXI4 target with concurrent read/write, per-ID response routing, narrow a
 
 Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
 
-**Current limits** — AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one.
+**Current limits** — AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. Set order_overlaps on axi_wide_if to serialize overlapping read/write and write/write bursts within a window.
 
 
 ## Extended profile
@@ -74,3 +74,8 @@ See [multi-step UVM operations](spec/services.md) for command fields and an exam
 AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The target policy is responsible for reservations and side effects.
 
 See [interface types and example](spec/typed_uvm.md).
+
+
+## Wide AXI dependency scheduling
+
+See [ordered windows](spec/ordering.md) for overlapping accesses with different IDs.
