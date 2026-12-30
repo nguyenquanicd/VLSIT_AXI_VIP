@@ -27,4 +27,9 @@ The initial single-role scope is extended below. This is an unqualified source e
 
 AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows. Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
 
-No snoop channels, automatic exclusive reservation tracking, or multiple concurrent multi-beat host bursts. See [responder usage](responder.md).
+Window size 1–16, aligned 32-bit beats, no 4 KiB crossing. Snoop channel transport is separate from AXI4. Cache-state policy belongs to the integration. See [responder usage](responder.md).
+
+
+## Extended profile
+
+[Outstanding multi-beat INCR, reservation tracking and separate snoop service](extensions.md). The extended profile documents optional modes beyond the baseline above. Verification is deferred.

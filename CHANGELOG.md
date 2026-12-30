@@ -10,3 +10,8 @@ Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes
 ## Responder extension
 
 Queued AXI4 target with concurrent read/write, per-ID response routing, narrow and unaligned lane support, lock metadata and exclusive response injection. [Integration and limitations](spec/responder.md). Verification deferred.
+
+
+## Unreleased extended profile
+
+Outstanding multi-beat INCR, reservation tracking and separate snoop service. See [integration notes](spec/extensions.md).

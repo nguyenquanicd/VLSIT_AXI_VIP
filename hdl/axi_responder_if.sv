@@ -41,6 +41,35 @@ interface axi_responder_if  (
   endtask
 
   packet awq[$],arq[$],bq[$];
+  bit automatic_exclusive=1;
+  packet reservation[bit[3:0]];
+  function automatic longint unsigned lower_bound(packet a);
+    longint unsigned unit_size;
+    unit_size=1<<a.meta[2:0];
+    if(a.meta[4:3]==2) unit_size*=a.count;
+    return a.address/unit_size*unit_size;
+  endfunction
+  function automatic longint unsigned upper_bound(packet a);
+    return lower_bound(a)+((a.meta[4:3]==0?1:a.count)<<a.meta[2:0])-1;
+  endfunction
+  function automatic void resolve_write(packet a);
+    packet previous;
+    bit matched;
+    matched=0;
+    if(a.meta[5] && reservation.exists(a.id[3:0])) begin
+      previous=reservation[a.id[3:0]];
+      matched=previous.address==a.address && previous.count==a.count && previous.meta==a.meta;
+      reservation.delete(a.id[3:0]);
+    end
+    a.side.push_back(!a.meta[5] || matched);
+    if(a.meta[5] && !matched) return;
+    if(matched && !a.code) a.code=1;
+    for(int j=0;j<16;j++) if(reservation.exists(j)) begin
+      previous=reservation[j];
+      if(lower_bound(a)<=upper_bound(previous) && lower_bound(previous)<=upper_bound(a))
+        reservation.delete(j);
+    end
+  endfunction
   int unsigned depth=16;
   mailbox #(packet) read_replies=new();
   task automatic accept_aw();
@@ -62,7 +91,8 @@ interface axi_responder_if  (
       @(posedge clk);
       if(arvalid && arready) begin
         a=new(); a.address=araddr; a.id=arid; a.count=int'(arlen)+1;
-        a.meta={arlock,arburst,arsize}; arq.push_back(a); requests.put(a);
+        a.meta={arlock,arburst,arsize}; if(automatic_exclusive && arlock) reservation[arid]=a;
+        arq.push_back(a); requests.put(a);
       end
     end
   endtask
@@ -75,6 +105,7 @@ interface axi_responder_if  (
         a=awq[0]; a.data.push_back(wdata); a.mask.push_back(wstrb);
         if(wlast || a.data.size()==a.count) begin
           if(!wlast || a.data.size()!=a.count) a.code=2;
+          if(automatic_exclusive) resolve_write(a);
           void'(awq.pop_front()); bq.push_back(a); requests.put(a);
         end
       end
@@ -86,7 +117,7 @@ interface axi_responder_if  (
       do @(negedge clk); while(!bq.size());
       a=bq.pop_front(); next_reply(p);
       repeat(p.delay_cycles) @(negedge clk);
-      bid=a.id; bresp=a.code?2:p.code; bvalid=1;
+      bid=a.id; bresp=(p.code>=2)?p.code:(automatic_exclusive?a.code:p.code); bvalid=1;
       do @(posedge clk); while(bready!==1);
       @(negedge clk); bvalid=0;
     end
@@ -100,7 +131,7 @@ interface axi_responder_if  (
       else if(!read_replies.try_get(p)) p=new();
       repeat(p.delay_cycles) @(negedge clk);
       for(int i=0;i<a.count;i++) begin
-        rid=a.id; rdata=p.word(i); rresp=p.code; rlast=i==a.count-1; rvalid=1;
+        rid=a.id; rdata=p.word(i); rresp=(automatic_exclusive && a.meta[5] && p.code==0)?1:p.code; rlast=i==a.count-1; rvalid=1;
         do @(posedge clk); while(rready!==1);
         @(negedge clk);
       end
@@ -109,7 +140,7 @@ interface axi_responder_if  (
   endtask
 
   task automatic idle();
-    awready=0; wready=0; arready=0; bvalid=0; rvalid=0; rlast=0; bid=0; rid=0; bresp=0; rresp=0; rdata=0; awq.delete(); arq.delete(); bq.delete();
+    awready=0; wready=0; arready=0; bvalid=0; rvalid=0; rlast=0; bid=0; rid=0; bresp=0; rresp=0; rdata=0; awq.delete(); arq.delete(); bq.delete(); reservation.delete();
   endtask
 
   task automatic respond();

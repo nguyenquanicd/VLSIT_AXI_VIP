@@ -3,7 +3,7 @@
   "tag": "axi",
   "protocol": "AXI4",
   "scope": "Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels",
-  "deferred": "No snoop channels, automatic exclusive reservation tracking, or multiple concurrent multi-beat host bursts.",
+  "deferred": "Window size 1\u201316, aligned 32-bit beats, no 4 KiB crossing. Snoop channel transport is separate from AXI4. Cache-state policy belongs to the integration.",
   "outputs": {
     "awaddr": 32,
     "awvalid": 1,
@@ -69,5 +69,6 @@
     "opt_region": "0"
   },
   "responder": "Queued AXI4 target with concurrent read/write, per-ID response routing, narrow and unaligned lane support, lock metadata and exclusive response injection",
-  "role_extension": "AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows"
+  "role_extension": "AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows",
+  "extensions": "Outstanding multi-beat INCR, reservation tracking and separate snoop service"
 }

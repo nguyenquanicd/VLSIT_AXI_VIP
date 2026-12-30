@@ -114,3 +114,58 @@ task automatic issue_window(input bit is_write,input logic [31:0] addresses[$],
     end
   join
 endtask
+
+
+// The queue index is the transaction ID. Each burst owns a slice of the flat data queue.
+task automatic burst_window(input bit wr,input bit [31:0] addresses[$],
+    input int unsigned lengths[$],inout logic [31:0] payload[$],
+    output logic [1:0] codes[$]);
+  int base[16],received[16],n,total;
+  bit [15:0] done;
+  n=addresses.size(); total=0; done=0; codes.delete();
+  if(n==0 || n>16 || n!=lengths.size()) $fatal(1,"AXI batch size");
+  foreach(addresses[j]) begin
+    if(addresses[j][1:0] || !lengths[j] || lengths[j]>256 ||
+       addresses[j][11:0]+4*lengths[j]>4096) $fatal(1,"AXI burst range");
+    base[j]=total; total+=lengths[j]; received[j]=0; codes.push_back(0);
+  end
+  if(wr && payload.size()!=total) $fatal(1,"AXI data length");
+  if(!wr) begin payload.delete(); repeat(total) payload.push_back('x); end
+  tick();
+  fork
+    begin
+      for(int j=0;j<n;j++) begin
+        if(wr) begin
+          awaddr=addresses[j]; awlen=lengths[j]-1; awid=j; awburst=1; awsize=2; awlock=0; awvalid=1;
+          do sample_edge(); while(awready!==1); tick(); awvalid=0;
+        end else begin
+          araddr=addresses[j]; arlen=lengths[j]-1; arid=j; arburst=1; arsize=2; arlock=0; arvalid=1;
+          do sample_edge(); while(arready!==1); tick(); arvalid=0;
+        end
+      end
+    end
+    begin
+      if(wr) for(int j=0;j<n;j++) for(int k=0;k<lengths[j];k++) begin
+        wdata=payload[base[j]+k]; wstrb=15; wlast=k+1==lengths[j]; wvalid=1;
+        do sample_edge(); while(wready!==1); tick(); wvalid=0;
+      end
+    end
+    begin
+      logic [3:0] id;
+      bready=wr; rready=!wr;
+      repeat(wr?n:total) begin
+        do sample_edge(); while((wr?bvalid:rvalid)!==1);
+        id=wr?bid:rid;
+        if($isunknown(id) || id>=n || done[id]) $fatal(1,"AXI response ID");
+        if(wr) begin codes[id]=bresp; done[id]=1; end
+        else begin
+          payload[base[id]+received[id]]=rdata;
+          if(rresp!==0) codes[id]=rresp;
+          received[id]++; done[id]=received[id]==lengths[id];
+          if(rlast!==done[id]) $fatal(1,"AXI RLAST");
+        end
+      end
+      tick(); bready=0; rready=0;
+    end
+  join
+endtask
