@@ -1,4 +1,7 @@
 interface axi_checker(
+  input logic [2:0] awprot,arprot,
+  input logic [3:0] awcache,arcache,awqos,arqos,awregion,arregion,
+  input logic awlock,arlock,
   input logic clk,
   input logic rst_n,
   input logic [31:0] awaddr,
@@ -40,4 +43,24 @@ interface axi_checker(
     (awvalid) |-> (awburst inside {0,1,2})) else $error(axi_chk_pkg::FAULT_ID);
   c_axi_fault_condition: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
     (awvalid));
+  a_aw_hold: assert property (@(posedge clk) disable iff(rst_n!==1)
+    awvalid && !awready |=> awvalid && $stable({awid,awaddr,awlen,awsize,awburst,awprot,awcache,awqos,awregion,awlock}))
+    else $error("AXI_AW_STALL");
+  c_aw_stall: cover property (@(posedge clk) disable iff(rst_n!==1)
+    awvalid && !awready);
+  a_ar_hold: assert property (@(posedge clk) disable iff(rst_n!==1)
+    arvalid && !arready |=> arvalid && $stable({arid,araddr,arlen,arsize,arburst,arprot,arcache,arqos,arregion,arlock}))
+    else $error("AXI_AR_STALL");
+  c_ar_stall: cover property (@(posedge clk) disable iff(rst_n!==1)
+    arvalid && !arready);
+  a_r_hold: assert property (@(posedge clk) disable iff(rst_n!==1)
+    rvalid && !rready |=> rvalid && $stable({rid,rdata,rresp,rlast}))
+    else $error("AXI_R_STALL");
+  c_r_stall: cover property (@(posedge clk) disable iff(rst_n!==1)
+    rvalid && !rready);
+  a_b_hold: assert property (@(posedge clk) disable iff(rst_n!==1)
+    bvalid && !bready |=> bvalid && $stable({bid,bresp}))
+    else $error("AXI_B_STALL");
+  c_b_stall: cover property (@(posedge clk) disable iff(rst_n!==1)
+    bvalid && !bready);
 endinterface

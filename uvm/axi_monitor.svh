@@ -191,7 +191,7 @@ class axi_monitor extends uvm_monitor;
       in_reset=0;
       if(cfg.decode_limit && active_items.size() &&
          cycle_count-active_items[0].start_cycle>=cfg.decode_limit)
-        terminate_partial(0,"timeout");
+        expire_pending();
       pkt=axi_sample::type_id::create("pkt");
       pkt.stamp=$time;
       pkt.awaddr=cfg.vif.mon.awaddr;
@@ -241,8 +241,49 @@ class axi_monitor extends uvm_monitor;
   transfer_t aw[$],reads[16][$],writes[16][$];
   axi_sample buffered_w[$];
   transfer_t unmatched_w;
+  int unsigned late_r[16],late_b[16];
+  logic [3:0] late_aw[$];
+  int unsigned missing_aw;
+  bit drain_w;
+  function void timed_out(transfer_t item);
+    item.malformed=1; item.reason="timeout";
+    publish(item);
+  endfunction
+  function bit expired(transfer_t item);
+    if(item==null) return 0;
+    return cycle_count-item.start_cycle>=cfg.decode_limit;
+  endfunction
+  function void expire_pending();
+    transfer_t item;
+    for(int i=0;i<16;i++) begin
+      while(reads[i].size() && expired(reads[i][0])) begin
+        timed_out(reads[i].pop_front()); late_r[i]++;
+      end
+      while(writes[i].size() && expired(writes[i][0])) begin
+        timed_out(writes[i].pop_front()); late_b[i]++;
+      end
+    end
+    while(aw.size() && expired(aw[0])) begin
+      item=aw.pop_front(); late_aw.push_back(item.id); timed_out(item);
+    end
+    if(expired(unmatched_w)) begin
+      // Preserve the number of missing addresses, not stale payload objects.
+      drain_w=0;
+      foreach(buffered_w[i]) begin
+        unmatched_w.words.push_back(buffered_w[i].wdata);
+        unmatched_w.strobes.push_back(buffered_w[i].wstrb);
+        unmatched_w.last.push_back(buffered_w[i].wlast);
+        drain_w=buffered_w[i].wlast!==1;
+        if(!drain_w) missing_aw++;
+      end
+      if(drain_w) missing_aw++;
+      buffered_w.delete(); timed_out(unmatched_w); unmatched_w=null;
+    end
+  endfunction
   function void flush_decoder();
     aw.delete(); buffered_w.delete(); unmatched_w=null;
+    late_aw.delete(); missing_aw=0; drain_w=0;
+    foreach(late_r[i]) begin late_r[i]=0; late_b[i]=0; end
     for(int i=0;i<16;i++) begin writes[i].delete(); reads[i].delete(); end
   endfunction
 
@@ -256,17 +297,36 @@ class axi_monitor extends uvm_monitor;
     item.burst=wr?p.awburst:p.arburst; item.prot=wr?p.awprot:p.arprot;
     item.qos=wr?p.awqos:p.arqos; item.region=wr?p.awregion:p.arregion;
     item.cache=wr?p.awcache:p.arcache; item.exclusive=wr?p.awlock:p.arlock;
+    if($isunknown({item.id,item.address,item.size,item.length,item.burst,item.exclusive}) ||
+       item.size>2 || item.burst==3 || (item.burst==0 && item.length>15) ||
+       (item.burst==2 && (!(item.length inside {1,3,7,15}) ||
+                        item.address%(1<<item.size))) ||
+       (item.burst==1 && (int'(item.address[11:0])>>item.size)+item.length+1>(4096>>item.size))) begin
+      item.malformed=1; item.reason="invalid burst header";
+    end
     return item;
   endfunction
   function void decode_step(axi_sample p);
 
     transfer_t item;
-    if(p.awvalid===1 && p.awready===1) aw.push_back(header(p,1));
+    if(p.awvalid===1 && p.awready===1) begin
+      if(missing_aw) begin
+        missing_aw--;
+        if(!$isunknown(p.awid)) late_b[p.awid]++;
+      end else aw.push_back(header(p,1));
+    end
     if(p.wvalid===1 && p.wready===1) begin
       axi_sample copy;
       copy=new("w");
       copy.stamp=p.stamp; copy.wdata=p.wdata; copy.wstrb=p.wstrb; copy.wlast=p.wlast;
-      buffered_w.push_back(copy);
+      if(drain_w) drain_w=p.wlast!==1;
+      else if(late_aw.size()) begin
+        if(p.wlast===1) begin
+          logic [3:0] old_id;
+          old_id=late_aw.pop_front();
+          if(!$isunknown(old_id)) late_b[old_id]++;
+        end
+      end else buffered_w.push_back(copy);
     end
     while(aw.size() && buffered_w.size()) begin
       axi_sample beat;
@@ -274,27 +334,47 @@ class axi_monitor extends uvm_monitor;
       if(beat.stamp<item.started) item.started=beat.stamp;
       item.words.push_back(beat.wdata); item.strobes.push_back(beat.wstrb);
       item.last.push_back(beat.wlast);
+      if($isunknown({beat.wlast,beat.wstrb})) item.malformed=1;
       if(beat.wlast===1 || item.words.size()>item.length) begin
         void'(aw.pop_front());
-        item.malformed=beat.wlast!==1 || item.words.size()!=int'(item.length)+1;
+        item.malformed|=beat.wlast!==1 || item.words.size()!=int'(item.length)+1;
         if(!$isunknown(item.id)) writes[item.id].push_back(item);
         else begin item.malformed=1; publish(item); end
       end
     end
     if(buffered_w.size() && unmatched_w==null)
       unmatched_w=begin_transfer("early_w");
-    if(p.arvalid===1 && p.arready===1 && !$isunknown(p.arid))
-      reads[p.arid].push_back(header(p,0));
-    if(p.bvalid===1 && p.bready===1 && !$isunknown(p.bid) && writes[p.bid].size()) begin
-      item=writes[p.bid].pop_front(); item.responses.push_back(p.bresp); publish(item);
+    if(p.arvalid===1 && p.arready===1) begin
+      item=header(p,0);
+      if($isunknown(p.arid)) publish(item);
+      else reads[p.arid].push_back(item);
     end
-    if(p.rvalid===1 && p.rready===1 && !$isunknown(p.rid) && reads[p.rid].size()) begin
-      item=reads[p.rid][0]; item.words.push_back(p.rdata);
-      item.responses.push_back(p.rresp); item.last.push_back(p.rlast);
-      if(p.rlast===1 || item.words.size()>item.length) begin
-        void'(reads[p.rid].pop_front());
-        item.malformed=p.rlast!==1 || item.words.size()!=int'(item.length)+1;
-        publish(item);
+    if(p.bvalid===1 && p.bready===1) begin
+      if(!$isunknown(p.bid) && late_b[p.bid]) late_b[p.bid]--;
+      else begin
+        if($isunknown(p.bid) || !writes[p.bid].size()) begin
+          item=begin_transfer("unmatched_b"); item.write_en=1; item.id=p.bid;
+          item.malformed=1; item.reason="unmatched B response";
+        end else item=writes[p.bid].pop_front();
+        item.responses.push_back(p.bresp); item.malformed|=$isunknown(p.bresp); publish(item);
+      end
+    end
+    if(p.rvalid===1 && p.rready===1) begin
+      if(!$isunknown(p.rid) && late_r[p.rid]) begin
+        if(p.rlast===1) late_r[p.rid]--;
+      end else if($isunknown(p.rid) || !reads[p.rid].size()) begin
+        item=begin_transfer("unmatched_r"); item.write_en=0; item.id=p.rid;
+        item.words.push_back(p.rdata); item.responses.push_back(p.rresp); item.last.push_back(p.rlast);
+        item.malformed=1; item.reason="unmatched R response"; publish(item);
+      end else begin
+        item=reads[p.rid][0]; item.words.push_back(p.rdata);
+        item.responses.push_back(p.rresp); item.last.push_back(p.rlast);
+        item.malformed|=$isunknown({p.rlast,p.rresp});
+        if(p.rlast===1 || item.words.size()>item.length) begin
+          void'(reads[p.rid].pop_front());
+          item.malformed|=p.rlast!==1 || item.words.size()!=int'(item.length)+1;
+          publish(item);
+        end
       end
     end
   endfunction

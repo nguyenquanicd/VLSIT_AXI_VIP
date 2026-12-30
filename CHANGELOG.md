@@ -50,3 +50,10 @@ See [sequence classes and monitor coverage](spec/stimulus.md). Runtime qualifica
 ## Sequenced operations
 
 See [multi-step UVM operations](spec/services.md) for command fields and an example.
+
+
+## ID-local response recovery
+
+The monitor checks burst size, length, wrap alignment and increment boundaries for the 32-bit interface. Invalid headers, unmatched R/B handshakes, unknown response codes and last-beat errors surface as malformed records. The four additional stall assertions cover AW, AR, R and B. Expiration retires only affected transactions. The monitor reserves late R streams through RLAST, one B per write, and unmatched AW/W positions in channel order. If an expected handshake never arrives, reset before reusing the affected ID or write channel.
+
+Runtime qualification remains deferred.

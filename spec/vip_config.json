@@ -102,5 +102,6 @@
     "axi_byte_window_seq",
     "axi_exact_bytes_seq",
     "axi_chain_seq"
-  ]
+  ],
+  "monitor_extension": "ID-local response recovery"
 }
