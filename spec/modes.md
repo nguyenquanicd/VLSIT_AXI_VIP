@@ -25,3 +25,8 @@ Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualificati
 ## Concurrent wide reads and writes across IDs and burst types
 
 See the [combined mode API](combinations.md). Runtime qualification is deferred.
+
+
+## Queued wide AXI target with independent AW, W, AR, B and R channels
+
+See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.

@@ -19,3 +19,8 @@ See [advanced modes](modes.md), [profile API](profiles.md), [earlier extensions]
 ## Status
 
 Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## Queued wide AXI target with independent AW, W, AR, B and R channels
+
+See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.

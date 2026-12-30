@@ -140,10 +140,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   logic [1:0] awburst,arburst,bresp,rresp;
   logic awvalid,awready,wvalid,wready,wlast,bvalid,bready;
   logic arvalid,arready,rvalid,rready,rlast;
+  logic [3:0] awcache,arcache,awqos,arqos,awregion,arregion;
+  logic [2:0] awprot,arprot;
+  logic awlock,arlock;
   initial if(AW<12 || AW>64 || DW<8 || DW>1024 || (DW&(DW-1)) || IW<1)
     $fatal(1,"Wide AXI parameters");
   task automatic idle();
     awvalid=0; wvalid=0; bready=0; arvalid=0; rready=0; wlast=0;
+    awcache=0; arcache=0; awqos=0; arqos=0; awregion=0; arregion=0;
+    awprot=0; arprot=0; awlock=0; arlock=0;
   endtask
   task automatic burst(input bit wr,input bit[AW-1:0] addr,input bit[IW-1:0] id,
       inout logic[DW-1:0] words[$],input logic[B-1:0] masks[$],
@@ -327,5 +332,151 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     if(fault) status=5;
     else if(!done) status=rst_n===1?3:4;
     idle();
+  endtask
+
+  // Target side. The caller provides response contents, never a reference DUT.
+  typedef struct {
+    longint unsigned ticket;
+    operation_t op;
+    logic [2:0] prot;
+    logic [3:0] cache,qos,region;
+    bit exclusive;
+    bit malformed;
+  } request_t;
+  typedef struct {
+    longint unsigned ticket;
+    logic [DW-1:0] data[$];
+    logic [1:0] codes[$];
+    int unsigned delay_cycles;
+  } reply_t;
+  typedef struct packed {logic [DW-1:0] data; logic [B-1:0] mask; logic last;} write_beat_t;
+  mailbox #(request_t) captured=new();
+  mailbox #(reply_t) pending=new();
+  int unsigned max_outstanding=32,max_buffered_w=512;
+  bit stall_aw,stall_ar,stall_w,allow_interleave=1;
+  longint unsigned next_ticket=1,discarded_replies=0;
+  bit target_running;
+  function automatic request_t sample_address(bit wr);
+    request_t q;
+    q.ticket=next_ticket++;
+    q.op.write_en=wr;
+    q.op.address=wr?awaddr:araddr; q.op.id=wr?awid:arid;
+    q.op.size=wr?awsize:arsize; q.op.kind=wr?awburst:arburst;
+    q.prot=wr?awprot:arprot; q.cache=wr?awcache:arcache;
+    q.qos=wr?awqos:arqos; q.region=wr?awregion:arregion;
+    q.exclusive=wr?awlock:arlock;
+    q.malformed=wr?$isunknown({awaddr,awid,awsize,awlen,awburst}):
+                   $isunknown({araddr,arid,arsize,arlen,arburst});
+    repeat(q.malformed?1:1+int'(wr?awlen:arlen)) q.op.beats.push_back('x);
+    q.malformed|=!legal_operation(q.op);
+    return q;
+  endfunction
+  task automatic target_idle();
+    awready=0; arready=0; wready=0; bvalid=0; rvalid=0; rlast=0;
+    bresp=0; rresp=0; bid=0; rid=0; rdata=0;
+  endtask
+  task automatic target_epoch();
+    typedef longint unsigned tag_t;
+    typedef tag_t fifo_t[$];
+    fifo_t aw_fifo,order_r[bit[IW-1:0]],order_b[bit[IW-1:0]],scheduled;
+    request_t transactions[tag_t],q;
+    reply_t replies[tag_t],response;
+    write_beat_t w_fifo[$],beat_in;
+    int progress[tag_t];
+    bit posted[tag_t];
+    tag_t active_b,active_r,hold_read,t;
+    int nr,nw;
+    bit take_aw,take_ar,take_w,take_b,take_r;
+    nr=0; nw=0;
+    forever begin
+      @(negedge clk);
+      awready=!stall_aw && nw<max_outstanding;
+      arready=!stall_ar && nr<max_outstanding;
+      wready=!stall_w && w_fifo.size()<max_buffered_w;
+      while(pending.try_get(response)) begin
+        t=response.ticket;
+        if(!posted.exists(t) || replies.exists(t)) begin discarded_replies++; continue; end
+        replies[t]=response; scheduled.push_back(t);
+      end
+      for(int j=0;j<scheduled.size();j++) begin
+        t=scheduled[j]; q=transactions[t];
+        if(replies[t].delay_cycles) begin replies[t].delay_cycles--; continue; end
+        if(q.op.write_en) begin
+          if(bvalid || order_b[q.op.id][0]!=t) continue;
+          active_b=t; bid=q.op.id; bvalid=1;
+          bresp=q.malformed?2'b10:replies[t].codes.size()?replies[t].codes[0]:0;
+        end else begin
+          int k;
+          if(rvalid || order_r[q.op.id][0]!=t || (hold_read && hold_read!=t)) continue;
+          k=progress[t]; active_r=t; rid=q.op.id; rvalid=1;
+          rlast=k+1==q.op.beats.size();
+          rdata=k<replies[t].data.size()?replies[t].data[k]:'0;
+          rresp=q.malformed?2'b10:k<replies[t].codes.size()?replies[t].codes[k]:0;
+          if(!allow_interleave) hold_read=t;
+        end
+        scheduled.delete(j); j--;
+      end
+      @(posedge clk);
+      take_b=bvalid && bready===1; take_r=rvalid && rready===1;
+      take_aw=awready && awvalid===1; take_ar=arready && arvalid===1;
+      take_w=wready && wvalid===1;
+      if(take_b) begin
+        t=active_b; void'(order_b[bid].pop_front()); nw--;
+        if(!order_b[bid].size()) order_b.delete(bid);
+        transactions.delete(t); replies.delete(t); posted.delete(t);
+        progress.delete(t);
+      end
+      if(take_r) begin
+        t=active_r;
+        if(rlast) begin
+          void'(order_r[rid].pop_front()); nr--; hold_read=0;
+          if(!order_r[rid].size()) order_r.delete(rid);
+          transactions.delete(t); replies.delete(t); posted.delete(t); progress.delete(t);
+        end else begin progress[t]++; scheduled.push_back(t); end
+      end
+      if(take_aw) begin
+        q=sample_address(1); t=q.ticket; transactions[t]=q; progress[t]=0;
+        if(!order_b.exists(q.op.id)) order_b[q.op.id]={};
+        order_b[q.op.id].push_back(t); aw_fifo.push_back(t); nw++;
+      end
+      if(take_ar) begin
+        q=sample_address(0); t=q.ticket; transactions[t]=q; progress[t]=0;
+        if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
+        order_r[q.op.id].push_back(t); posted[t]=1; captured.put(q); nr++;
+      end
+      if(take_w) w_fifo.push_back({wdata,wstrb,wlast});
+      while(aw_fifo.size() && w_fifo.size()) begin
+        int k;
+        t=aw_fifo[0]; k=progress[t]; beat_in=w_fifo.pop_front();
+        transactions[t].op.beats[k]=beat_in.data;
+        transactions[t].op.strobes.push_back(beat_in.mask);
+        progress[t]++;
+        if(beat_in.last===1 || progress[t]==transactions[t].op.beats.size()) begin
+          void'(aw_fifo.pop_front()); q=transactions[t];
+          q.malformed|=beat_in.last!==1 || progress[t]!=q.op.beats.size() || !legal_operation(q.op);
+          transactions[t]=q; posted[t]=1; captured.put(q);
+        end
+      end
+      // Keep response pins stable through the sampling edge.
+      if(take_r) begin rvalid<=0; rlast<=0; end
+      if(take_b) bvalid<=0;
+    end
+  endtask
+  task automatic target();
+    request_t q; reply_t r;
+    if(target_running) $fatal(1,"Target already started");
+    target_running=1;
+    forever begin
+      target_idle(); wait(rst_n===1);
+      fork begin
+        fork
+          target_epoch();
+          wait(rst_n!==1);
+        join_any
+        disable fork;
+      end join
+      while(captured.try_get(q)) begin end
+      while(pending.try_get(r)) discarded_replies++;
+    end
   endtask
 endinterface

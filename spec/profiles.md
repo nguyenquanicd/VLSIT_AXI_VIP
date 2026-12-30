@@ -30,3 +30,8 @@ See the [advanced mode API and configuration](modes.md). Runtime qualification i
 ## Concurrent wide reads and writes across IDs and burst types
 
 See the [combined mode API](combinations.md). Runtime qualification is deferred.
+
+
+## Queued wide AXI target with independent AW, W, AR, B and R channels
+
+See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
