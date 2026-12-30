@@ -41,6 +41,16 @@ class axi_monitor extends uvm_monitor;
       pkt.rresp=cfg.vif.mon.rresp;
       pkt.rlast=cfg.vif.mon.rlast;
       pkt.rid=cfg.vif.mon.rid;
+      pkt.awprot=cfg.vif.mon.awprot;
+      pkt.awcache=cfg.vif.mon.awcache;
+      pkt.awqos=cfg.vif.mon.awqos;
+      pkt.awregion=cfg.vif.mon.awregion;
+      pkt.awlock=cfg.vif.mon.awlock;
+      pkt.arprot=cfg.vif.mon.arprot;
+      pkt.arcache=cfg.vif.mon.arcache;
+      pkt.arqos=cfg.vif.mon.arqos;
+      pkt.arregion=cfg.vif.mon.arregion;
+      pkt.arlock=cfg.vif.mon.arlock;
       samples.write(pkt);
     end
   endtask

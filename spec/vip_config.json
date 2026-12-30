@@ -2,8 +2,8 @@
   "id": "002",
   "tag": "axi",
   "protocol": "AXI4",
-  "scope": "AXI4 single beat, aligned 32-bit, ID 0, independent AW/W handshakes",
-  "deferred": "Bursts, outstanding requests, exclusive accesses",
+  "scope": "Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels",
+  "deferred": "One burst in flight, no exclusive or unaligned transactions, no coherency extensions",
   "outputs": {
     "awaddr": 32,
     "awvalid": 1,
@@ -22,7 +22,17 @@
     "arsize": 3,
     "arburst": 2,
     "arid": 4,
-    "rready": 1
+    "rready": 1,
+    "awprot": 3,
+    "awcache": 4,
+    "awqos": 4,
+    "awregion": 4,
+    "awlock": 1,
+    "arprot": 3,
+    "arcache": 4,
+    "arqos": 4,
+    "arregion": 4,
+    "arlock": 1
   },
   "inputs": {
     "awready": 1,
@@ -45,5 +55,17 @@
   "qualification": "NOT_RUN",
   "approved_gates": [],
   "schema": "vlsit_preview/1",
-  "status": "UNQUALIFIED"
+  "status": "UNQUALIFIED",
+  "reference": "Arm IHI 0022H, A3 and A4",
+  "block_options": {
+    "opt_addr": "0",
+    "opt_write": "0",
+    "opt_id": "0",
+    "opt_size": "2",
+    "opt_burst": "1",
+    "opt_prot": "0",
+    "opt_cache": "0",
+    "opt_qos": "0",
+    "opt_region": "0"
+  }
 }

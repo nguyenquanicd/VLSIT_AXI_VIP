@@ -31,11 +31,22 @@ interface axi_if(input logic clk, rst_n);
   wire [1:0] rresp;
   wire rlast;
   wire [3:0] rid;
-  modport peer(input awaddr, awvalid, awlen, awsize, awburst, awid, wvalid, wdata, wstrb, wlast, bready, arvalid, araddr, arlen, arsize, arburst, arid, rready, output awready, wready, bvalid, bresp, bid, arready, rvalid, rdata, rresp, rlast, rid);
+  logic [2:0] awprot;
+  logic [3:0] awcache;
+  logic [3:0] awqos;
+  logic [3:0] awregion;
+  logic awlock;
+  logic [2:0] arprot;
+  logic [3:0] arcache;
+  logic [3:0] arqos;
+  logic [3:0] arregion;
+  logic arlock;
+  modport peer(input awprot, awcache, awqos, awregion, awlock, arprot, arcache, arqos, arregion, arlock, awaddr, awvalid, awlen, awsize, awburst, awid, wvalid, wdata, wstrb, wlast, bready, arvalid, araddr, arlen, arsize, arburst, arid, rready, output awready, wready, bvalid, bresp, bid, arready, rvalid, rdata, rresp, rlast, rid);
   task automatic tick(); @(negedge clk); endtask
   task automatic sample_edge(); @(posedge clk); endtask
 
   task automatic idle();
+    awprot='0; awcache='0; awqos='0; awregion='0; awlock='0; arprot='0; arcache='0; arqos='0; arregion='0; arlock='0;
     awaddr='0; awvalid='0; awlen='0; awsize='0; awburst='0; awid='0; wvalid='0; wdata='0; wstrb='0; wlast='0; bready='0; arvalid='0; araddr='0; arlen='0; arsize='0; arburst='0; arid='0; rready='0; 
   endtask
   task automatic transfer(
@@ -44,6 +55,7 @@ interface axi_if(input logic clk, rst_n);
     input bit write,
     output logic [31:0] result);
     result='0;
+    awid=0; arid=0; awlen=0; arlen=0; awcache=0; arcache=0; awprot=0; arprot=0; awregion=0; arregion=0; awqos=0; arqos=0;
     if (addr[1:0]!=0) $fatal(1,"Unaligned address");
     if (write) begin
       awaddr=addr; awsize=2; awburst=1; awvalid=1;
@@ -67,7 +79,8 @@ interface axi_if(input logic clk, rst_n);
   endtask
   clocking mon @(posedge clk);
     default input #1step;
-    input rst_n, awaddr, awvalid, awlen, awsize, awburst, awid, wvalid, wdata, wstrb, wlast, bready, arvalid, araddr, arlen, arsize, arburst, arid, rready, awready, wready, bvalid, bresp, bid, arready, rvalid, rdata, rresp, rlast, rid;
+    input rst_n, awprot, awcache, awqos, awregion, awlock, arprot, arcache, arqos, arregion, arlock, awaddr, awvalid, awlen, awsize, awburst, awid, wvalid, wdata, wstrb, wlast, bready, arvalid, araddr, arlen, arsize, arburst, arid, rready, awready, wready, bvalid, bresp, bid, arready, rvalid, rdata, rresp, rlast, rid;
   endclocking
   axi_checker u_checker (.*);
+  `include "axi_block.svh"
 endinterface

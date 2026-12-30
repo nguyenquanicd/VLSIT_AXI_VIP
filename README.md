@@ -2,7 +2,7 @@
 
 **Development preview · NOT_RUN · no approved gates**
 
-AXI4 single beat, aligned 32-bit, ID 0, independent AW/W handshakes. Deferred scope includes Bursts, outstanding requests, exclusive accesses.
+Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels. Deferred scope includes One burst in flight, no exclusive or unaligned transactions, no coherency extensions.
 
 [Draft contract](spec/axi_vip_spec.md) · [Interface and transfer task](hdl/axi_if.sv) · [Active example](examples/quickstart/axi_quickstart.sv) · [Passive example](examples/passive/axi_passive.sv)
 
@@ -13,3 +13,7 @@ The sample stream is agent.monitor.samples. The item test checks constructor def
 [Checker](hdl/axi_checker.sv) · [Preview configuration](spec/vip_config.json) · [Parent catalog](https://github.com/nguyenquanicd/VLSIT_OPEN_VIP_CORE)
 
 The preview configuration documents the source interface. It has not been approved as a flow input. The self-test covers item construction only. The shared base snapshot comes from VLSIT_ASIC_VIP_DESIGN_AI_FLOW d27f1da35e6d.
+
+## Extended transfers
+
+[Block API, protocol options and limitations](spec/block_api.md) · Development source, verification deferred.
