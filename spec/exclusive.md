@@ -43,3 +43,7 @@ The sequence allows other sequences between the read and write. Choose a distinc
 Status zero requires an EXOKAY write. Statuses 1 through 5 use the [wide API](typed_uvm.md) definitions. Status 6 means the read did not grant exclusivity and the sequence issued no paired write. Status 7 means the write returned OKAY and the retry budget was exhausted. Transport errors stop the sequence.
 
 This optional policy is stimulus. Runtime qualification with independent RTL is pending.
+
+## Optional wide AXI sidebands
+
+See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.

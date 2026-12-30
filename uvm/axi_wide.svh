@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Source and target components can be instantiated independently.
-class axi_wide_item #(int AW=40,DW=128,IW=8) extends uvm_sequence_item;
-  typedef axi_wide_item #(AW,DW,IW) self_t;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_sequence_item;
+  typedef axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   `uvm_object_param_utils(self_t)
   typedef types_t::operation_t operation_t;
   typedef types_t::attributes_t attributes_t;
@@ -99,9 +99,9 @@ class axi_wide_item #(int AW=40,DW=128,IW=8) extends uvm_sequence_item;
   endfunction
 endclass
 
-class axi_wide_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_item #(AW,DW,IW));
-  typedef axi_wide_seq #(AW,DW,IW) self_t;
-  typedef axi_wide_item #(AW,DW,IW) item_t;
+class axi_wide_seq #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_sequence #(axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW));
+  typedef axi_wide_seq #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) item_t;
   `uvm_object_param_utils(self_t)
   item_t command;
   function new(string name="axi_wide_seq");
@@ -117,10 +117,10 @@ endclass
 
 // One exclusive read followed by a byte-masked conditional write.
 // The sequencer remains available between operations to permit contention.
-class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_item #(AW,DW,IW));
-  typedef axi_wide_rmw_seq #(AW,DW,IW) self_t;
-  typedef axi_wide_item #(AW,DW,IW) item_t;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_sequence #(axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW));
+  typedef axi_wide_rmw_seq #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) item_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   typedef types_t::operation_t op_t;
   typedef types_t::attributes_t attr_t;
   `uvm_object_param_utils(self_t)
@@ -128,6 +128,9 @@ class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_
   bit [IW-1:0] id;
   bit [2:0] size=$clog2(DW/8);
   bit [1:0] kind=1;
+  logic [(AWUW>0?AWUW:1)-1:0] aw_user='0;
+  logic [(ARUW>0?ARUW:1)-1:0] ar_user='0;
+  logic [(WUW>0?WUW:1)-1:0] w_user[$];
   attr_t attributes;
   logic [7:0] replacement[$],original[$];
   bit enabled[$];
@@ -150,6 +153,8 @@ class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_
     if(!budget || !count || count>128 || width>DW/8 || count%width ||
        !(n inside {1,2,4,8,16}) || address%count || !(kind inside {1,2}) ||
        (kind==2 && n==1) || (enabled.size() && enabled.size()!=count)) return;
+    if(w_user.size() && (!WUW || w_user.size()!=n)) return;
+    rd.ar_user=ARUW?ar_user:'0;
     attr=attributes; attr.exclusive=1;
     rd.write_en=0; rd.address=address; rd.size=size; rd.kind=kind; rd.id=id;
     repeat(n) rd.beats.push_back('x);
@@ -163,7 +168,8 @@ class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_
       wr=window.operations[0];
       if(wr.responses.size()!=n) begin status=5; return; end
       foreach(wr.responses[j]) if(wr.responses[j]!==2'b01) begin status=6; return; end
-      wr.write_en=1; wr.responses.delete();
+      wr.write_en=1; wr.responses.delete(); wr.r_user.delete();
+      wr.ar_user='0; wr.aw_user=AWUW?aw_user:'0; wr.w_user=w_user;
       for(int j=0;j<n;j++) begin
         logic [DW/8-1:0] lanes;
         int lane;
@@ -193,9 +199,9 @@ class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_
   endtask
 endclass
 
-class axi_wide_driver #(int AW=40,DW=128,IW=8) extends uvm_driver #(axi_wide_item #(AW,DW,IW));
-  typedef axi_wide_driver #(AW,DW,IW) self_t;
-  typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
+class axi_wide_driver #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_driver #(axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW));
+  typedef axi_wide_driver #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef virtual axi_wide_if #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) vif_t;
   `uvm_component_param_utils(self_t)
   vif_t vif;
   function new(string name,uvm_component parent);
@@ -213,11 +219,11 @@ class axi_wide_driver #(int AW=40,DW=128,IW=8) extends uvm_driver #(axi_wide_ite
   endtask
 endclass
 
-class axi_wide_source #(int AW=40,DW=128,IW=8) extends uvm_agent;
-  typedef axi_wide_source #(AW,DW,IW) self_t;
-  typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
-  typedef axi_wide_driver #(AW,DW,IW) driver_t;
-  typedef uvm_sequencer #(axi_wide_item #(AW,DW,IW)) sequencer_t;
+class axi_wide_source #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_agent;
+  typedef axi_wide_source #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef virtual axi_wide_if #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) vif_t;
+  typedef axi_wide_driver #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) driver_t;
+  typedef uvm_sequencer #(axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW)) sequencer_t;
   `uvm_component_param_utils(self_t)
   driver_t driver;
   sequencer_t sequencer;
@@ -238,9 +244,9 @@ class axi_wide_source #(int AW=40,DW=128,IW=8) extends uvm_agent;
   endfunction
 endclass
 
-class axi_wide_notice #(int AW=40,DW=128,IW=8) extends uvm_object;
-  typedef axi_wide_notice #(AW,DW,IW) self_t;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+class axi_wide_notice #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_object;
+  typedef axi_wide_notice #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   typedef types_t::request_t captured_t;
   `uvm_object_param_utils(self_t)
   captured_t value;
@@ -260,11 +266,11 @@ class axi_wide_notice #(int AW=40,DW=128,IW=8) extends uvm_object;
   endfunction
 endclass
 
-class axi_wide_target #(int AW=40,DW=128,IW=8) extends uvm_component;
-  typedef axi_wide_target #(AW,DW,IW) self_t;
-  typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
-  typedef axi_wide_notice #(AW,DW,IW) notice_t;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+class axi_wide_target #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_component;
+  typedef axi_wide_target #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef virtual axi_wide_if #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) vif_t;
+  typedef axi_wide_notice #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) notice_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   typedef types_t::reply_t reply_t;
   `uvm_component_param_utils(self_t)
   vif_t vif;
@@ -324,13 +330,16 @@ endclass
 
 // Register-map bytes occupy the low bits of rw.data and rw.byte_en.
 // Translate them to physical bus lanes before giving ownership to the driver.
-class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) extends uvm_reg_adapter;
-  typedef axi_wide_reg_adapter #(AW,DW,IW,MAP_BYTES) self_t;
-  typedef axi_wide_item #(AW,DW,IW) item_t;
+class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8),AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_reg_adapter;
+  typedef axi_wide_reg_adapter #(AW,DW,IW,MAP_BYTES,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) item_t;
   `uvm_object_param_utils(self_t)
   localparam int B=DW/8,SIZE=$clog2(MAP_BYTES);
   int unsigned budget=200000;
   bit [IW-1:0] id;
+  logic [(AWUW>0?AWUW:1)-1:0] aw_user='0;
+  logic [(ARUW>0?ARUW:1)-1:0] ar_user='0;
+  logic [(WUW>0?WUW:1)-1:0] w_user='0;
   item_t::attributes_t attributes='0;
   function new(string name="axi_wide_reg_adapter");
     super.new(name);
@@ -367,7 +376,11 @@ class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) ext
     end
     op.address=rw.addr; op.write_en=wr; op.id=id; op.kind=1; op.size=SIZE;
     op.beats.push_back(value);
-    if(wr) op.strobes.push_back(mask);
+    if(wr) begin
+      op.strobes.push_back(mask);
+      if(AWUW) op.aw_user=aw_user;
+      if(WUW) op.w_user.push_back(w_user);
+    end else if(ARUW) op.ar_user=ar_user;
     q.operations.push_back(op); q.attributes.push_back(attributes);
     return q;
   endfunction
@@ -412,15 +425,16 @@ class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) ext
   endfunction
 endclass
 
-class axi_wide_transfer #(int AW=40,DW=128,IW=8) extends uvm_sequence_item;
-  typedef axi_wide_transfer #(AW,DW,IW) self_t;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+class axi_wide_transfer #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_sequence_item;
+  typedef axi_wide_transfer #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   `uvm_object_param_utils(self_t)
   types_t::operation_t op;
   types_t::attributes_t attributes;
   logic [AW-1:0] addresses[$];
   logic [DW/8-1:0] lanes[$];
   logic last[$];
+  bit [4:0] user_fault;
   bit malformed,aborted,expired,orphan;
   longint unsigned started,finished;
   function new(string name="axi_wide_transfer");
@@ -432,27 +446,30 @@ class axi_wide_transfer #(int AW=40,DW=128,IW=8) extends uvm_sequence_item;
     super.do_copy(rhs);
     op=src.op; attributes=src.attributes; addresses=src.addresses; lanes=src.lanes;
     last=src.last; malformed=src.malformed; aborted=src.aborted; expired=src.expired;
+    user_fault=src.user_fault;
     orphan=src.orphan; started=src.started; finished=src.finished;
   endfunction
   virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
     self_t x;
     if(!$cast(x,rhs) || x==null) return 0;
-    return x.op===op && x.attributes===attributes && x.addresses===addresses &&
+    return x.user_fault==user_fault && x.op===op && x.attributes===attributes && x.addresses===addresses &&
            x.lanes===lanes && x.last===last && x.malformed==malformed &&
            x.aborted==aborted && x.expired==expired && x.orphan==orphan;
   endfunction
 endclass
 
-class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
-  typedef axi_wide_monitor #(AW,DW,IW) self_t;
-  typedef axi_wide_transfer #(AW,DW,IW) transfer_t;
-  typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
+class axi_wide_monitor #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_monitor;
+  typedef axi_wide_monitor #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_wide_transfer #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) transfer_t;
+  typedef virtual axi_wide_if #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) vif_t;
   typedef bit [IW-1:0] id_t;
   typedef transfer_t queue_t[$];
   typedef struct packed {
     logic [DW-1:0] data;
     logic [DW/8-1:0] strb;
     logic last;
+    logic [(WUW>0?WUW:1)-1:0] user_bits;
+    bit bad_user;
     longint unsigned tick;
   } w_t;
   `uvm_component_param_utils(self_t)
@@ -465,6 +482,88 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
   protected longint unsigned tick;
   protected int unsigned pending;
   bit waiting_for_reset;
+  // From bit 0 to bit 4: AW, W, B, AR, R.
+  bit reject_unknown_user;
+  longint unsigned unstable_user[5],withdrawn_user[5];
+  protected bit [4:0] stalled,bad_user;
+  protected logic [(AWUW>0?AWUW:1)-1:0] held_aw;
+  protected logic [(WUW>0?WUW:1)-1:0] held_w;
+  protected logic [(BUW>0?BUW:1)-1:0] held_b;
+  protected logic [(ARUW>0?ARUW:1)-1:0] held_ar;
+  protected logic [(RUW>0?RUW:1)-1:0] held_r;
+  protected function void sample_users();
+    if(AWUW) begin
+      if(!stalled[0]) bad_user[0]=0;
+      if(vif.passive.awvalid===1) begin
+        if(stalled[0] && held_aw!==vif.passive.awuser) begin
+          unstable_user[0]++; bad_user[0]=1;
+        end
+        if(reject_unknown_user && $isunknown(vif.passive.awuser)) bad_user[0]=1;
+        held_aw=vif.passive.awuser;
+        stalled[0]=vif.passive.awready!==1;
+      end else begin
+        if(stalled[0]) withdrawn_user[0]++;
+        stalled[0]=0;
+      end
+    end
+    if(WUW) begin
+      if(!stalled[1]) bad_user[1]=0;
+      if(vif.passive.wvalid===1) begin
+        if(stalled[1] && held_w!==vif.passive.wuser) begin
+          unstable_user[1]++; bad_user[1]=1;
+        end
+        if(reject_unknown_user && $isunknown(vif.passive.wuser)) bad_user[1]=1;
+        held_w=vif.passive.wuser;
+        stalled[1]=vif.passive.wready!==1;
+      end else begin
+        if(stalled[1]) withdrawn_user[1]++;
+        stalled[1]=0;
+      end
+    end
+    if(BUW) begin
+      if(!stalled[2]) bad_user[2]=0;
+      if(vif.passive.bvalid===1) begin
+        if(stalled[2] && held_b!==vif.passive.buser) begin
+          unstable_user[2]++; bad_user[2]=1;
+        end
+        if(reject_unknown_user && $isunknown(vif.passive.buser)) bad_user[2]=1;
+        held_b=vif.passive.buser;
+        stalled[2]=vif.passive.bready!==1;
+      end else begin
+        if(stalled[2]) withdrawn_user[2]++;
+        stalled[2]=0;
+      end
+    end
+    if(ARUW) begin
+      if(!stalled[3]) bad_user[3]=0;
+      if(vif.passive.arvalid===1) begin
+        if(stalled[3] && held_ar!==vif.passive.aruser) begin
+          unstable_user[3]++; bad_user[3]=1;
+        end
+        if(reject_unknown_user && $isunknown(vif.passive.aruser)) bad_user[3]=1;
+        held_ar=vif.passive.aruser;
+        stalled[3]=vif.passive.arready!==1;
+      end else begin
+        if(stalled[3]) withdrawn_user[3]++;
+        stalled[3]=0;
+      end
+    end
+    if(RUW) begin
+      if(!stalled[4]) bad_user[4]=0;
+      if(vif.passive.rvalid===1) begin
+        if(stalled[4] && held_r!==vif.passive.ruser) begin
+          unstable_user[4]++; bad_user[4]=1;
+        end
+        if(reject_unknown_user && $isunknown(vif.passive.ruser)) bad_user[4]=1;
+        held_r=vif.passive.ruser;
+        stalled[4]=vif.passive.rready!==1;
+      end else begin
+        if(stalled[4]) withdrawn_user[4]++;
+        stalled[4]=0;
+      end
+    end
+  endfunction
+
 
   function new(string name,uvm_component parent);
     super.new(name,parent);
@@ -488,6 +587,7 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
     bit [64:0] aligned,base_addr,cursor;
     tr.started=tick; tr.op.write_en=wr;
     if(wr) begin
+      if(AWUW) tr.op.aw_user=vif.passive.awuser;
       tr.op.address=vif.passive.awaddr; tr.op.id=vif.passive.awid;
       tr.op.kind=vif.passive.awburst; tr.op.size=vif.passive.awsize;
       tr.attributes={vif.passive.awprot,vif.passive.awcache,vif.passive.awqos,
@@ -496,6 +596,7 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
       tr.malformed=$isunknown({vif.passive.awaddr,vif.passive.awid,vif.passive.awburst,
         vif.passive.awsize,vif.passive.awlen,vif.passive.awlock});
     end else begin
+      if(ARUW) tr.op.ar_user=vif.passive.aruser;
       tr.op.address=vif.passive.araddr; tr.op.id=vif.passive.arid;
       tr.op.kind=vif.passive.arburst; tr.op.size=vif.passive.arsize;
       tr.attributes={vif.passive.arprot,vif.passive.arcache,vif.passive.arqos,
@@ -504,7 +605,8 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
       tr.malformed=$isunknown({vif.passive.araddr,vif.passive.arid,vif.passive.arburst,
         vif.passive.arsize,vif.passive.arlen,vif.passive.arlock});
     end
-    tr.malformed|=$isunknown(tr.attributes);
+    tr.user_fault[wr?0:3]=bad_user[wr?0:3];
+    tr.malformed|=$isunknown(tr.attributes) || |tr.user_fault;
     repeat(n) tr.op.beats.push_back('x);
     tr.malformed|=!vif.legal_operation(tr.op) ||
                    (tr.attributes.exclusive && !vif.legal_exclusive(tr.op));
@@ -526,6 +628,9 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
       w_t w=early.pop_front();
       int j=tr.last.size();
       if(w.tick<tr.started) tr.started=w.tick;
+      tr.user_fault[1]|=w.bad_user;
+      tr.malformed|=w.bad_user;
+      if(WUW) tr.op.w_user.push_back(w.user_bits);
       tr.op.beats[j]=w.data; tr.op.strobes.push_back(w.strb); tr.last.push_back(w.last);
       tr.malformed|=w.last!==(j+1==tr.op.beats.size()) ||
                     $isunknown(w.strb) || (w.strb&~tr.lanes[j])!==0;
@@ -550,10 +655,17 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
     end
     if(tr==null) begin
       tr=new(); tr.started=tick; tr.orphan=1; tr.malformed=1;
+      tr.user_fault[wr?2:4]=bad_user[wr?2:4];
       tr.op.write_en=wr; tr.op.id=id;
       if(!wr) begin tr.op.beats.push_back(vif.passive.rdata); tr.last.push_back(vif.passive.rlast); end
+      if(wr && BUW) tr.op.b_user=vif.passive.buser;
+      if(!wr && RUW) tr.op.r_user.push_back(vif.passive.ruser);
       tr.op.responses.push_back(code); publish(tr); return;
     end
+    if(wr && BUW) tr.op.b_user=vif.passive.buser;
+    if(!wr && RUW) tr.op.r_user.push_back(vif.passive.ruser);
+    tr.user_fault[wr?2:4]|=bad_user[wr?2:4];
+    tr.malformed|=|tr.user_fault;
     tr.op.responses.push_back(code);
     tr.malformed|=$isunknown(code) || (code==1 && !tr.attributes.exclusive);
     if(!wr) begin
@@ -575,6 +687,8 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
     foreach(early[i]) begin
       transfer_t tr=new();
       tr.started=early[i].tick; tr.op.write_en=1; tr.orphan=1;
+      tr.user_fault[1]=early[i].bad_user; tr.malformed=early[i].bad_user;
+      if(WUW) tr.op.w_user.push_back(early[i].user_bits);
       tr.op.beats.push_back(early[i].data); tr.op.strobes.push_back(early[i].strb);
       tr.last.push_back(early[i].last); abandoned.push_back(tr);
     end
@@ -605,15 +719,17 @@ class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
     forever begin
       @(vif.passive); tick++;
       if(vif.passive.rst_n!==1) begin
+        stalled=0; bad_user=0;
         discard_pending(1); waiting_for_reset=0;
       end else if(!waiting_for_reset) begin
+        sample_users();
         // Responses belong to earlier cycles even if an ID is reused now.
         if(vif.passive.bvalid===1 && vif.passive.bready===1) response_phase(1);
         if(vif.passive.rvalid===1 && vif.passive.rready===1) response_phase(0);
         if(vif.passive.awvalid===1 && vif.passive.awready===1) address_phase(1);
         if(vif.passive.arvalid===1 && vif.passive.arready===1) address_phase(0);
         if(vif.passive.wvalid===1 && vif.passive.wready===1) begin
-          w={vif.passive.wdata,vif.passive.wstrb,vif.passive.wlast,tick};
+          w={vif.passive.wdata,vif.passive.wstrb,vif.passive.wlast,vif.passive.wuser,bad_user[1],tick};
           early.push_back(w);
         end
         join_data();
@@ -633,10 +749,10 @@ endclass
 
 // Bridge completed bus observations to the standard UVM register predictor.
 // Keep the original transfer on the monitor port for protocol consumers.
-class axi_wide_reg_feed #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8))
-    extends uvm_subscriber #(axi_wide_transfer #(AW,DW,IW));
-  typedef axi_wide_reg_feed #(AW,DW,IW,MAP_BYTES) self_t;
-  typedef axi_wide_transfer #(AW,DW,IW) observation_t;
+class axi_wide_reg_feed #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8),AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0)
+    extends uvm_subscriber #(axi_wide_transfer #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW));
+  typedef axi_wide_reg_feed #(AW,DW,IW,MAP_BYTES,AWUW,WUW,BUW,ARUW,RUW) self_t;
+  typedef axi_wide_transfer #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) observation_t;
   `uvm_component_param_utils(self_t)
   localparam int B=DW/8;
   uvm_analysis_port #(axi_reg_sample) accesses;

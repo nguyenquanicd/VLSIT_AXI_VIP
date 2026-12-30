@@ -23,3 +23,7 @@ Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualificati
 ## Wide exclusive transfers
 
 See [reservation tracking, masked updates and retry outcomes](exclusive.md).
+
+## Optional wide AXI sidebands
+
+See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.

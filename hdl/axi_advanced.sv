@@ -130,7 +130,7 @@ endpackage
 // One outstanding transaction per caller. Issue aligned INCR bursts on a wide bus.
 package axi_bus_types_pkg;
   timeunit 1ns; timeprecision 1ps;
-  class geometry #(int AW=40,DW=128,IW=8);
+  class geometry #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0);
     localparam int B=DW/8;
     typedef struct {
       bit write_en;
@@ -141,6 +141,11 @@ package axi_bus_types_pkg;
       logic [DW-1:0] beats[$];
       logic [B-1:0] strobes[$];
       logic [1:0] responses[$];
+      logic [(AWUW>0?AWUW:1)-1:0] aw_user='0;
+      logic [(WUW>0?WUW:1)-1:0] w_user[$];
+      logic [(BUW>0?BUW:1)-1:0] b_user='0;
+      logic [(ARUW>0?ARUW:1)-1:0] ar_user='0;
+      logic [(RUW>0?RUW:1)-1:0] r_user[$];
     } operation_t;
     typedef struct {
       longint unsigned ticket;
@@ -156,6 +161,8 @@ package axi_bus_types_pkg;
       logic [DW-1:0] data[$];
       logic [1:0] codes[$];
       int unsigned delay_cycles;
+      logic [(BUW>0?BUW:1)-1:0] b_user='0;
+      logic [(RUW>0?RUW:1)-1:0] r_user[$];
     } reply_t;
 
     typedef struct packed {
@@ -166,10 +173,10 @@ package axi_bus_types_pkg;
   endclass
 endpackage
 
-interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
+interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0)(input logic clk,rst_n);
   timeunit 1ns; timeprecision 1ps;
   localparam int B=DW/8;
-  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW) types_t;
   logic [AW-1:0] awaddr,araddr;
   logic [IW-1:0] awid,arid,bid,rid;
   logic [DW-1:0] wdata,rdata;
@@ -182,19 +189,27 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   logic [3:0] awcache,arcache,awqos,arqos,awregion,arregion;
   logic [2:0] awprot,arprot;
   logic awlock,arlock;
+  logic [(AWUW>0?AWUW:1)-1:0] awuser;
+  logic [(WUW>0?WUW:1)-1:0] wuser;
+  logic [(BUW>0?BUW:1)-1:0] buser;
+  logic [(ARUW>0?ARUW:1)-1:0] aruser;
+  logic [(RUW>0?RUW:1)-1:0] ruser;
   clocking passive @(posedge clk);
     default input #1step;
+    input awuser,wuser,buser,aruser,ruser;
     input rst_n,awaddr,araddr,awid,arid,bid,rid,wdata,rdata,wstrb,awlen,arlen;
     input awsize,arsize,awburst,arburst,bresp,rresp;
     input awvalid,awready,wvalid,wready,wlast,bvalid,bready;
     input arvalid,arready,rvalid,rready,rlast;
     input awcache,arcache,awqos,arqos,awregion,arregion,awprot,arprot,awlock,arlock;
   endclocking
-  initial if(AW<12 || AW>64 || DW<8 || DW>1024 || (DW&(DW-1)) || IW<1)
+  initial if(AW<12 || AW>64 || DW<8 || DW>1024 || (DW&(DW-1)) || IW<1 ||
+              AWUW<0 || WUW<0 || BUW<0 || ARUW<0 || RUW<0)
     $fatal(1,"Wide AXI parameters");
   task automatic idle();
     awvalid=0; wvalid=0; bready=0; arvalid=0; rready=0; wlast=0;
     awcache=0; arcache=0; awqos=0; arqos=0; awregion=0; arregion=0;
+    awuser=0; aruser=0; wuser=0;
     awprot=0; arprot=0; awlock=0; arlock=0;
   endtask
   task automatic burst(input bit wr,input bit[AW-1:0] addr,input bit[IW-1:0] id,
@@ -210,6 +225,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
       fork
         begin
           @(negedge clk);
+          awuser=0; aruser=0; wuser=0;
           if(wr) begin
             fork
               begin
@@ -257,6 +273,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     n=op.beats.size(); bytes=1<<op.size;
     if(!n || n>256 || op.kind==3 || bytes>B ||
        (op.strobes.size() && op.strobes.size()!=n)) return 0;
+    if(op.w_user.size() && (!op.write_en || !WUW || op.w_user.size()!=n)) return 0;
     if(!op.kind && n>16) return 0;
     if(op.kind==2 && (!(n inside {2,4,8,16}) || op.address%bytes)) return 0;
     first=op.address[11:0]; span=(op.kind==0?1:n)*bytes;
@@ -333,7 +350,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         end
       end
     end
-    foreach(ops[i]) ops[i].responses.delete();
+    foreach(ops[i]) begin
+      ops[i].responses.delete(); ops[i].r_user.delete(); ops[i].b_user='0;
+    end
     status=0;
     fork begin
       fork
@@ -347,6 +366,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
                 awlen=ops[i].beats.size()-1; awburst=ops[i].kind;
                 {awprot,awcache,awqos,awregion,awlock}=attributes[i];
+                awuser=AWUW?ops[i].aw_user:'0;
                 awvalid=1;
                 do @(posedge clk); while(awready!==1);
                 if(!write_ids.exists(awid)) write_ids[awid]={};
@@ -359,6 +379,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
                 for(int j=0;j<ops[i].beats.size();j++) begin
+                  wuser=(WUW && ops[i].w_user.size())?ops[i].w_user[j]:'0;
                   wvalid=1; wdata=ops[i].beats[j]; wlast=j+1==ops[i].beats.size();
                   wstrb=ops[i].strobes.size()?ops[i].strobes[j]:operation_lanes(ops[i],j);
                   do @(posedge clk); while(wready!==1);
@@ -376,6 +397,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                   fault=1; break;
                 end
                 index=write_ids[bid].pop_front();
+                ops[index].b_user=BUW?buser:'0;
                 ops[index].responses.push_back(bresp);
                 retired[index]=1;
                 if(bresp!==0 && !(attributes[index].exclusive && bresp===1)) status=2;
@@ -389,6 +411,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
                 arburst=ops[i].kind; arlen=ops[i].beats.size()-1;
                 {arprot,arcache,arqos,arregion,arlock}=attributes[i];
+                aruser=ARUW?ops[i].ar_user:'0;
                 arvalid=1;
                 do @(posedge clk); while(arready!==1);
                 if(!read_ids.exists(arid)) read_ids[arid]={};
@@ -405,6 +428,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                   fault=1; break;
                 end
                 index=read_ids[rid][0]; j=ops[index].responses.size();
+                if(RUW) ops[index].r_user.push_back(ruser);
                 ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
                 if(rresp!==0 && !(attributes[index].exclusive && rresp===1)) status=2;
                 if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
@@ -430,7 +454,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   // Target side. The caller provides response contents, never a reference DUT.
   typedef types_t::request_t request_t;
   typedef types_t::reply_t reply_t;
-  typedef struct packed {logic [DW-1:0] data; logic [B-1:0] mask; logic last;} write_beat_t;
+  typedef struct packed {logic [DW-1:0] data; logic [B-1:0] mask; logic last; logic [(WUW>0?WUW:1)-1:0] user_bits;} write_beat_t;
   mailbox #(request_t) captured=new();
   mailbox #(reply_t) pending=new();
   int unsigned max_outstanding=32,max_buffered_w=512;
@@ -474,6 +498,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   function automatic request_t sample_address(bit wr);
     request_t q;
     q.ticket=next_ticket++;
+    q.op.aw_user=(wr && AWUW)?awuser:'0;
+    q.op.ar_user=(!wr && ARUW)?aruser:'0;
     q.op.write_en=wr;
     q.op.address=wr?awaddr:araddr; q.op.id=wr?awid:arid;
     q.op.size=wr?awsize:arsize; q.op.kind=wr?awburst:arburst;
@@ -489,6 +515,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   endfunction
   task automatic target_idle();
     awready=0; arready=0; wready=0; bvalid=0; rvalid=0; rlast=0;
+    buser=0; ruser=0;
     bresp=0; rresp=0; bid=0; rid=0; rdata=0;
   endtask
   task automatic target_epoch();
@@ -524,6 +551,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         if(q.op.write_en) begin
           if(bvalid || order_b[q.op.id][0]!=t) continue;
           active_b=t; bid=q.op.id; bvalid=1;
+          buser=BUW?replies[t].b_user:'0;
           bresp=resolve_code(q,replies[t].codes.size()?replies[t].codes[0]:0);
         end else begin
           int k;
@@ -531,6 +559,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
           k=progress[t]; active_r=t; rid=q.op.id; rvalid=1;
           rlast=k+1==q.op.beats.size();
           rdata=k<replies[t].data.size()?replies[t].data[k]:'0;
+          ruser=(RUW && k<replies[t].r_user.size())?replies[t].r_user[k]:'0;
           rresp=resolve_code(q,k<replies[t].codes.size()?replies[t].codes[k]:0);
           if(!allow_interleave) hold_read=t;
         end
@@ -577,10 +606,11 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
         order_r[q.op.id].push_back(t); posted[t]=1; captured.put(q); nr++;
       end
-      if(take_w) w_fifo.push_back({wdata,wstrb,wlast});
+      if(take_w) w_fifo.push_back({wdata,wstrb,wlast,wuser});
       while(aw_fifo.size() && w_fifo.size()) begin
         int k;
         t=aw_fifo[0]; k=progress[t]; beat_in=w_fifo.pop_front();
+        if(WUW) transactions[t].op.w_user.push_back(beat_in.user_bits);
         transactions[t].op.beats[k]=beat_in.data;
         transactions[t].op.strobes.push_back(beat_in.mask);
         progress[t]++;

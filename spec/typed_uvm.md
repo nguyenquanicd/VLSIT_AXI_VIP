@@ -68,3 +68,7 @@ See [wide register access](registers.md) for map geometry, byte enables and erro
 ## Explicit prediction
 
 See [passive register prediction](prediction.md) for wide monitor connections, byte handling and error filtering.
+
+## Optional wide AXI sidebands
+
+See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.

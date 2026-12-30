@@ -36,3 +36,7 @@ See [ordered windows](ordering.md) for overlapping accesses with different IDs.
 ## UVM register layer
 
 See [wide register access](registers.md) for map geometry, byte enables and error handling.
+
+## Optional wide AXI sidebands
+
+See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.

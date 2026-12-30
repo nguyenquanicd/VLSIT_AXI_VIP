@@ -38,3 +38,7 @@ The feed splits physical beats into aligned register words in increasing address
 UVM field prediction assumes a field is enabled as a unit. For sparse transfers use byte enables only when they cover whole fields and the register model implements the intended access semantics. Set full_words_only before traffic to suppress partial slices for maps that cannot predict them. Avoid whole-register read comparisons on partial reads. For registers spanning multiple map words, use the predictor only if each register operation supplies all required words without competing accesses. Reset any partially assembled register predictions in the environment when resetting the DUT.
 
 The feed observes bus completions. Device-specific read side effects, alias handling and internal state changes require the corresponding register model. Functional qualification is pending.
+
+## Optional wide AXI sidebands
+
+See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
