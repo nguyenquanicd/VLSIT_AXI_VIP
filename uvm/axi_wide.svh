@@ -309,6 +309,19 @@ class axi_wide_target #(int AW=40,DW=128,IW=8) extends uvm_component;
   endtask
 endclass
 
+class axi_reg_sample extends uvm_sequence_item;
+  `uvm_object_utils(axi_reg_sample)
+  uvm_reg_bus_op operation;
+  function new(string name="axi_reg_sample");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    axi_reg_sample src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected map sample")
+    super.do_copy(rhs); operation=src.operation;
+  endfunction
+endclass
+
 // Register-map bytes occupy the low bits of rw.data and rw.byte_en.
 // Translate them to physical bus lanes before giving ownership to the driver.
 class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) extends uvm_reg_adapter;
@@ -366,6 +379,12 @@ class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) ext
     int lane;
     logic [DW-1:0] value;
     logic [B-1:0] mask;
+    axi_reg_sample sample_item;
+    if($cast(sample_item,bus_item) && sample_item!=null) begin
+      rw=sample_item.operation;
+      if(rw.n_bits!=8*MAP_BYTES || rw.addr%MAP_BYTES) rw.status=UVM_NOT_OK;
+      return;
+    end
     rw.status=UVM_NOT_OK; rw.data='0; rw.byte_en='0;
     if(!$cast(q,bus_item) || q==null) begin
       `uvm_error("RAL_ITEM","Unexpected register bus transaction")
@@ -389,6 +408,287 @@ class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) ext
         rw.data[8*i+:8]=value[8*(lane+i)+:8];
         if($isunknown(value[8*(lane+i)+:8])) rw.status=UVM_HAS_X;
       end
+    end
+  endfunction
+endclass
+
+class axi_wide_transfer #(int AW=40,DW=128,IW=8) extends uvm_sequence_item;
+  typedef axi_wide_transfer #(AW,DW,IW) self_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+  `uvm_object_param_utils(self_t)
+  types_t::operation_t op;
+  types_t::attributes_t attributes;
+  logic [AW-1:0] addresses[$];
+  logic [DW/8-1:0] lanes[$];
+  logic last[$];
+  bit malformed,aborted,expired,orphan;
+  longint unsigned started,finished;
+  function new(string name="axi_wide_transfer");
+    super.new(name);
+  endfunction
+  virtual function void do_copy(uvm_object rhs);
+    self_t src;
+    if(!$cast(src,rhs) || src==null) `uvm_fatal("COPY","Unexpected wide AXI transfer")
+    super.do_copy(rhs);
+    op=src.op; attributes=src.attributes; addresses=src.addresses; lanes=src.lanes;
+    last=src.last; malformed=src.malformed; aborted=src.aborted; expired=src.expired;
+    orphan=src.orphan; started=src.started; finished=src.finished;
+  endfunction
+  virtual function bit do_compare(uvm_object rhs,uvm_comparer comparer);
+    self_t x;
+    if(!$cast(x,rhs) || x==null) return 0;
+    return x.op===op && x.attributes===attributes && x.addresses===addresses &&
+           x.lanes===lanes && x.last===last && x.malformed==malformed &&
+           x.aborted==aborted && x.expired==expired && x.orphan==orphan;
+  endfunction
+endclass
+
+class axi_wide_monitor #(int AW=40,DW=128,IW=8) extends uvm_monitor;
+  typedef axi_wide_monitor #(AW,DW,IW) self_t;
+  typedef axi_wide_transfer #(AW,DW,IW) transfer_t;
+  typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
+  typedef bit [IW-1:0] id_t;
+  typedef transfer_t queue_t[$];
+  typedef struct packed {
+    logic [DW-1:0] data;
+    logic [DW/8-1:0] strb;
+    logic last;
+    longint unsigned tick;
+  } w_t;
+  `uvm_component_param_utils(self_t)
+  vif_t vif;
+  uvm_analysis_port #(transfer_t) transfers;
+  uvm_analysis_port #(int unsigned) outstanding_ap;
+  int unsigned decode_limit=200000;
+  protected queue_t aw,reads[id_t],writes[id_t];
+  protected w_t early[$];
+  protected longint unsigned tick;
+  protected int unsigned pending;
+  bit waiting_for_reset;
+
+  function new(string name,uvm_component parent);
+    super.new(name,parent);
+    transfers=new("transfers",this);
+    outstanding_ap=new("outstanding_ap",this);
+  endfunction
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    if(vif==null) void'(uvm_config_db #(vif_t)::get(this,"","vif",vif));
+    if(vif==null)
+      `uvm_fatal("VIF","Missing wide AXI monitor interface")
+    void'(uvm_config_db #(int unsigned)::get(this,"","decode_limit",decode_limit));
+  endfunction
+  protected function void publish(transfer_t tr);
+    tr.finished=tick;
+    transfers.write(tr);
+  endfunction
+  protected function void address_phase(bit wr);
+    transfer_t tr=new();
+    int n,width,span;
+    bit [64:0] aligned,base_addr,cursor;
+    tr.started=tick; tr.op.write_en=wr;
+    if(wr) begin
+      tr.op.address=vif.passive.awaddr; tr.op.id=vif.passive.awid;
+      tr.op.kind=vif.passive.awburst; tr.op.size=vif.passive.awsize;
+      tr.attributes={vif.passive.awprot,vif.passive.awcache,vif.passive.awqos,
+                     vif.passive.awregion,vif.passive.awlock};
+      n=1+int'(vif.passive.awlen);
+      tr.malformed=$isunknown({vif.passive.awaddr,vif.passive.awid,vif.passive.awburst,
+        vif.passive.awsize,vif.passive.awlen,vif.passive.awlock});
+    end else begin
+      tr.op.address=vif.passive.araddr; tr.op.id=vif.passive.arid;
+      tr.op.kind=vif.passive.arburst; tr.op.size=vif.passive.arsize;
+      tr.attributes={vif.passive.arprot,vif.passive.arcache,vif.passive.arqos,
+                     vif.passive.arregion,vif.passive.arlock};
+      n=1+int'(vif.passive.arlen);
+      tr.malformed=$isunknown({vif.passive.araddr,vif.passive.arid,vif.passive.arburst,
+        vif.passive.arsize,vif.passive.arlen,vif.passive.arlock});
+    end
+    tr.malformed|=$isunknown(tr.attributes);
+    repeat(n) tr.op.beats.push_back('x);
+    tr.malformed|=!vif.legal_operation(tr.op) ||
+                   (tr.attributes.exclusive && !vif.legal_exclusive(tr.op));
+    width=1<<tr.op.size; span=n*width;
+    aligned=tr.op.address-tr.op.address%width;
+    base_addr=aligned-aligned%span;
+    for(int i=0;i<n;i++) begin
+      cursor=tr.op.address;
+      if(tr.op.kind==1 && i) cursor=aligned+i*width;
+      if(tr.op.kind==2) cursor=base_addr+(aligned-base_addr+i*width)%span;
+      tr.addresses.push_back(cursor[AW-1:0]);
+      tr.lanes.push_back(vif.operation_lanes(tr.op,i));
+    end
+    if(wr) aw.push_back(tr); else reads[tr.op.id].push_back(tr);
+  endfunction
+  protected function void join_data();
+    while(aw.size() && early.size()) begin
+      transfer_t tr=aw[0];
+      w_t w=early.pop_front();
+      int j=tr.last.size();
+      if(w.tick<tr.started) tr.started=w.tick;
+      tr.op.beats[j]=w.data; tr.op.strobes.push_back(w.strb); tr.last.push_back(w.last);
+      tr.malformed|=w.last!==(j+1==tr.op.beats.size()) ||
+                    $isunknown(w.strb) || (w.strb&~tr.lanes[j])!==0;
+      if(w.last===1 || j+1==tr.op.beats.size()) begin
+        void'(aw.pop_front());
+        writes[tr.op.id].push_back(tr);
+      end
+    end
+  endfunction
+  protected function void response_phase(bit wr);
+    transfer_t tr;
+    logic [IW-1:0] id;
+    logic [1:0] code;
+    int j;
+    id=wr?vif.passive.bid:vif.passive.rid;
+    code=wr?vif.passive.bresp:vif.passive.rresp;
+    if(!$isunknown(id)) begin
+      if(wr && writes.exists(id)) begin
+        tr=writes[id].pop_front();
+        if(!writes[id].size()) writes.delete(id);
+      end else if(!wr && reads.exists(id)) tr=reads[id][0];
+    end
+    if(tr==null) begin
+      tr=new(); tr.started=tick; tr.orphan=1; tr.malformed=1;
+      tr.op.write_en=wr; tr.op.id=id;
+      if(!wr) begin tr.op.beats.push_back(vif.passive.rdata); tr.last.push_back(vif.passive.rlast); end
+      tr.op.responses.push_back(code); publish(tr); return;
+    end
+    tr.op.responses.push_back(code);
+    tr.malformed|=$isunknown(code) || (code==1 && !tr.attributes.exclusive);
+    if(!wr) begin
+      j=tr.last.size(); tr.op.beats[j]=vif.passive.rdata;
+      tr.last.push_back(vif.passive.rlast);
+      tr.malformed|=vif.passive.rlast!==(j+1==tr.op.beats.size());
+      if(vif.passive.rlast!==1 && j+1<tr.op.beats.size()) return;
+      void'(reads[id].pop_front());
+      if(!reads[id].size()) reads.delete(id);
+    end
+    publish(tr);
+  endfunction
+  protected function void discard_pending(bit reset);
+    queue_t abandoned;
+    abandoned=aw; aw.delete();
+    foreach(reads[id]) for(int j=0;j<reads[id].size();j++) abandoned.push_back(reads[id][j]);
+    foreach(writes[id]) for(int j=0;j<writes[id].size();j++) abandoned.push_back(writes[id][j]);
+    reads.delete(); writes.delete();
+    foreach(early[i]) begin
+      transfer_t tr=new();
+      tr.started=early[i].tick; tr.op.write_en=1; tr.orphan=1;
+      tr.op.beats.push_back(early[i].data); tr.op.strobes.push_back(early[i].strb);
+      tr.last.push_back(early[i].last); abandoned.push_back(tr);
+    end
+    early.delete();
+    foreach(abandoned[i]) begin
+      abandoned[i].aborted=reset; abandoned[i].expired=!reset;
+      abandoned[i].malformed|=!reset; publish(abandoned[i]);
+    end
+  endfunction
+  protected function int unsigned count_open();
+    int unsigned total;
+    total=early.size()+aw.size();
+    foreach(reads[id]) total+=reads[id].size();
+    foreach(writes[id]) total+=writes[id].size();
+    return total;
+  endfunction
+  protected function bit timeout_due();
+    if(!decode_limit) return 0;
+    if(early.size() && tick-early[0].tick>=decode_limit) return 1;
+    if(aw.size() && tick-aw[0].started>=decode_limit) return 1;
+    foreach(reads[id]) if(tick-reads[id][0].started>=decode_limit) return 1;
+    foreach(writes[id]) if(tick-writes[id][0].started>=decode_limit) return 1;
+    return 0;
+  endfunction
+  task run_phase(uvm_phase phase);
+    int unsigned now_open;
+    w_t w;
+    forever begin
+      @(vif.passive); tick++;
+      if(vif.passive.rst_n!==1) begin
+        discard_pending(1); waiting_for_reset=0;
+      end else if(!waiting_for_reset) begin
+        // Responses belong to earlier cycles even if an ID is reused now.
+        if(vif.passive.bvalid===1 && vif.passive.bready===1) response_phase(1);
+        if(vif.passive.rvalid===1 && vif.passive.rready===1) response_phase(0);
+        if(vif.passive.awvalid===1 && vif.passive.awready===1) address_phase(1);
+        if(vif.passive.arvalid===1 && vif.passive.arready===1) address_phase(0);
+        if(vif.passive.wvalid===1 && vif.passive.wready===1) begin
+          w={vif.passive.wdata,vif.passive.wstrb,vif.passive.wlast,tick};
+          early.push_back(w);
+        end
+        join_data();
+        if(timeout_due()) begin
+          waiting_for_reset=1;
+          discard_pending(0);
+        end
+      end
+      now_open=count_open();
+      if(now_open && !pending) phase.raise_objection(this);
+      if(now_open!=pending) outstanding_ap.write(now_open);
+      if(!now_open && pending) phase.drop_objection(this);
+      pending=now_open;
+    end
+  endtask
+endclass
+
+// Bridge completed bus observations to the standard UVM register predictor.
+// Keep the original transfer on the monitor port for protocol consumers.
+class axi_wide_reg_feed #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8))
+    extends uvm_subscriber #(axi_wide_transfer #(AW,DW,IW));
+  typedef axi_wide_reg_feed #(AW,DW,IW,MAP_BYTES) self_t;
+  typedef axi_wide_transfer #(AW,DW,IW) observation_t;
+  `uvm_component_param_utils(self_t)
+  localparam int B=DW/8;
+  uvm_analysis_port #(axi_reg_sample) accesses;
+  longint unsigned rejected,published,partial;
+  bit full_words_only=0;
+  function new(string name,uvm_component parent);
+    super.new(name,parent);
+    accesses=new("accesses",this);
+    if(MAP_BYTES<1 || MAP_BYTES>B || (MAP_BYTES&(MAP_BYTES-1)) ||
+       MAP_BYTES*8>$bits(uvm_reg_data_t) || AW<$clog2(MAP_BYTES) || AW>$bits(uvm_reg_addr_t))
+      `uvm_fatal("RAL_WIDTH","Invalid passive register map geometry")
+  endfunction
+  protected function void split_beat(logic wr,logic [AW-1:0] address,
+      logic [DW-1:0] data,logic [B-1:0] lanes);
+    if($isunknown({wr,address,lanes})) begin rejected++; return; end
+    for(int offset=0;offset<B;offset+=MAP_BYTES) begin
+      axi_reg_sample s;
+      bit bad;
+      if(!(lanes[offset+:MAP_BYTES])) continue;
+      if(!(&lanes[offset+:MAP_BYTES])) begin
+        partial++;
+        if(full_words_only) begin rejected++; continue; end
+      end
+      s=new(); s.operation.addr=address-address%B+offset;
+      s.operation.kind=wr?UVM_WRITE:UVM_READ;
+      s.operation.n_bits=8*MAP_BYTES; s.operation.status=UVM_IS_OK;
+      s.operation.byte_en='0; s.operation.data='0;
+      bad=0;
+      for(int j=0;j<MAP_BYTES;j++) if(lanes[offset+j]) begin
+        s.operation.byte_en[j]=1;
+        bad|=$isunknown(data[8*(offset+j)+:8]);
+        s.operation.data[8*j+:8]=data[8*(offset+j)+:8];
+      end
+      if(bad) begin rejected++; continue; end
+      published++;
+      accesses.write(s);
+    end
+  endfunction
+  virtual function void write(observation_t t);
+    observation_t tr=t;
+    if(tr==null || tr.orphan || tr.aborted || tr.expired || tr.malformed) begin
+      rejected++; return;
+    end
+    foreach(tr.addresses[i]) begin
+      logic [1:0] response;
+      logic [B-1:0] enabled;
+      response=tr.op.responses[tr.op.write_en?0:i];
+      if(response[1]!==0 || (tr.op.write_en && tr.attributes.exclusive && response!==1)) begin
+        rejected++; continue;
+      end
+      enabled=tr.op.write_en?tr.op.strobes[i]:tr.lanes[i];
+      split_beat(tr.op.write_en,tr.addresses[i],tr.op.beats[i],enabled);
     end
   endfunction
 endclass

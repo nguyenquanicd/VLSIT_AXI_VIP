@@ -38,3 +38,7 @@ Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualificati
 ## ID-local response recovery
 
 The monitor checks burst size, length, wrap alignment and increment boundaries for the 32-bit interface. Invalid headers, unmatched R/B handshakes, unknown response codes and last-beat errors surface as malformed records. The four additional stall assertions cover AW, AR, R and B. Expiration retires only affected transactions. The monitor reserves late R streams through RLAST, one B per write, and unmatched AW/W positions in channel order. If an expected handshake never arrives, reset before reusing the affected ID or write channel.
+
+## Explicit prediction
+
+See [passive register prediction](prediction.md) for wide monitor connections, byte handling and error filtering.

@@ -64,3 +64,7 @@ See [reservation tracking, masked updates and retry outcomes](exclusive.md).
 ## UVM register layer
 
 See [wide register access](registers.md) for map geometry, byte enables and error handling.
+
+## Explicit prediction
+
+See [passive register prediction](prediction.md) for wide monitor connections, byte handling and error filtering.

@@ -182,6 +182,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   logic [3:0] awcache,arcache,awqos,arqos,awregion,arregion;
   logic [2:0] awprot,arprot;
   logic awlock,arlock;
+  clocking passive @(posedge clk);
+    default input #1step;
+    input rst_n,awaddr,araddr,awid,arid,bid,rid,wdata,rdata,wstrb,awlen,arlen;
+    input awsize,arsize,awburst,arburst,bresp,rresp;
+    input awvalid,awready,wvalid,wready,wlast,bvalid,bready;
+    input arvalid,arready,rvalid,rready,rlast;
+    input awcache,arcache,awqos,arqos,awregion,arregion,awprot,arprot,awlock,arlock;
+  endclocking
   initial if(AW<12 || AW>64 || DW<8 || DW>1024 || (DW&(DW-1)) || IW<1)
     $fatal(1,"Wide AXI parameters");
   task automatic idle();
