@@ -1,0 +1,29 @@
+# AXI sequenced operations
+
+Use exact_bytes for byte-wide peripheral accesses. byte_window may read adjacent bytes around an unaligned range. Its aligned interior uses concurrent bursts. Both report response codes.
+
+## Example inside a UVM task
+
+```systemverilog
+axi_exact_bytes_seq s = new();
+s.command.p_wr=0;
+s.command.p_address='h1003;
+s.command.p_bytes='{0,0,0};
+s.start(agent.sequencer);
+```
+
+[Service commands](../uvm/axi_services.svh)
+
+| Sequence | Inputs | In/out | Outputs |
+|---|---|---|---|
+| axi_byte_window_seq | p_wr, p_start_addr | p_bytes | p_codes |
+| axi_exact_bytes_seq | p_wr, p_address | p_bytes | p_codes |
+
+## Dependent operations
+
+Queue distinct axi_item instances or the corresponding command classes (replace the final _seq with _cmd) in axi_chain_seq.requests. The sequence locks the sequencer, clones each request and stores the completed copy in results. Override prepare_step to consume earlier results before sending the next request. first_error is zero based and defaults to −1. Set stop_on_error to zero to continue after a device error. Reset or watchdog abort always stops the chain.
+
+Each service uses the existing active driver's hooks and watchdog. Configure all arguments explicitly. Use command.completion and command.status first. Output and in/out arguments may be stale after cancellation. Inspect protocol fields for device outcomes. Sequencer ownership does not imply a continuous chip select or a bus lock.
+
+
+Runtime qualification remains deferred.

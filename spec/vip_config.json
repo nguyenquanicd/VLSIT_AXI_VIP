@@ -97,5 +97,10 @@
     "exclusive",
     "id"
   ],
-  "injection": "RESERVED_BURST"
+  "injection": "RESERVED_BURST",
+  "service_sequences": [
+    "axi_byte_window_seq",
+    "axi_exact_bytes_seq",
+    "axi_chain_seq"
+  ]
 }

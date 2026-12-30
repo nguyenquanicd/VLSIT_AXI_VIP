@@ -8,6 +8,7 @@ class axi_driver extends uvm_driver #(axi_item);
   virtual function void post_drive(axi_item item);
   endfunction
   task run_phase(uvm_phase phase);
+    axi_service_item service;
     bit done,reset_seen;
     axi_window_item batch;
     cfg.vif.idle();
@@ -29,7 +30,8 @@ class axi_driver extends uvm_driver #(axi_item);
                 cfg.vif.awvalid=1; cfg.vif.awburst=3;
                 cfg.vif.tick();
                 cfg.vif.idle();
-              end else if($cast(batch,req)) drive_window(batch);
+              end else if($cast(service,req)) service.execute(cfg.vif);
+              else if($cast(batch,req)) drive_window(batch);
               else if(req.extended_mode)
                 cfg.vif.transfer_block(req.exclusive, req.opt_addr, req.opt_write, req.opt_id, req.opt_size, req.opt_burst, req.opt_prot, req.opt_cache, req.opt_qos, req.opt_region,
                                        req.words,req.masks,req.responses,req.status);

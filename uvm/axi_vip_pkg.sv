@@ -4,6 +4,7 @@ package axi_vip_pkg;
   `include "uvm_macros.svh"
   `include "axi_item.svh"
   `include "axi_cfg.svh"
+  `include "axi_services.svh"
   `include "axi_driver.svh"
   `include "axi_monitor.svh"
   `include "axi_coverage.svh"

@@ -45,3 +45,8 @@ Observed fields include write_en, burst, size, exclusive, id. These are coverage
 - [uvm/axi_monitor.svh](../uvm/axi_monitor.svh)
 - [uvm/axi_vip_pkg.sv](../uvm/axi_vip_pkg.sv)
 - [uvm/seq/axi_library.svh](../uvm/seq/axi_library.svh)
+
+
+## Sequenced operations
+
+See [multi-step UVM operations](services.md) for command fields and an example.
