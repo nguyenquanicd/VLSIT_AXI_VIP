@@ -24,3 +24,7 @@ Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualificati
 ## Queued wide AXI target with independent AW, W, AR, B and R channels
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+## Wide exclusive transfers
+
+See [reservation tracking, masked updates and retry outcomes](exclusive.md).

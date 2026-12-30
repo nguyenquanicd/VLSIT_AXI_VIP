@@ -1,6 +1,6 @@
 # AXI parameterized UVM integration
 
-AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The target policy is responsible for reservations and side effects.
+AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The default target policy delegates reservations and side effects to the application. Enable automatic_exclusive for per-ID reservation tracking and gate application writes with write_permitted.
 
 Import uvm_pkg and select the same parameter tuple on the interface and UVM classes. Instantiate only the role owned by the testbench. Call the corresponding connection function during build. Connect dst.observed to a subscriber before traffic. Pass its original notice to supply or to an application-specific policy. The example sends one read and illustrates a zero-data response. The source and target can be used separately. Give only one consumer ownership of each captured and pending channel. Reset invalidates outstanding notices. A duplicate, stale or unrelated response handle returns zero.
 
@@ -10,7 +10,7 @@ Use command.budget to bound the entire window. Status 0 means completion, 1 inva
 
 Call command.append_bytes(wr,address,tag,bytes) before starting a sequence. Read placeholders set the length. Use a fresh command for a new window. Save the initial queue size and number of appended entries. After a successful read, command.read_bytes(first,count,bytes) extracts those entries in increasing byte order. Both helpers return a success bit. Data is placed in little-endian lanes and the helpers avoid accessing adjacent bytes.
 
-The tag is the burst ID. The operations queue holds aligned INCR accesses. Full-width bursts split at 256 beats and 4 KiB page boundaries. Narrow accesses handle the edges. The optional final argument is a nonexclusive attributes record. Construct exclusive operations explicitly.
+The tag is the burst ID. The operations queue holds aligned INCR accesses. Full-width bursts split at 256 beats and 4 KiB page boundaries. Narrow accesses handle the edges. The optional final argument is a nonexclusive attributes record. Construct exclusive operations explicitly or use axi_wide_rmw_seq.
 
 ## Integration example
 
@@ -56,3 +56,7 @@ The example is a compilation reference. Runtime qualification is deferred.
 ## Wide AXI dependency scheduling
 
 See [ordered windows](ordering.md) for overlapping accesses with different IDs.
+
+## Wide exclusive transfers
+
+See [reservation tracking, masked updates and retry outcomes](exclusive.md).

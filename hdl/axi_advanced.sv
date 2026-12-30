@@ -149,6 +149,7 @@ package axi_bus_types_pkg;
       logic [3:0] cache,qos,region;
       bit exclusive;
       bit malformed;
+      bit managed_exclusive,write_permitted;
     } request_t;
     typedef struct {
       longint unsigned ticket;
@@ -426,6 +427,40 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   mailbox #(reply_t) pending=new();
   int unsigned max_outstanding=32,max_buffered_w=512;
   bit stall_aw,stall_ar,stall_w,allow_interleave=1;
+  bit automatic_exclusive=0;
+  typedef bit [IW-1:0] source_id_t;
+  function automatic bit same_reservation(input request_t rd,wr);
+    return rd.op.address==wr.op.address && rd.op.kind==wr.op.kind &&
+           rd.op.size==wr.op.size && rd.op.beats.size()==wr.op.beats.size() &&
+           rd.prot===wr.prot && rd.cache===wr.cache && rd.region===wr.region;
+  endfunction
+  // Only strobed bytes can invalidate a monitor. Carry the page base at
+  // full address width, even for a 64-bit address at the end of memory.
+  function automatic bit touches(input operation_t wr,rd);
+    extent_t area,written;
+    int width,span,aligned,offset;
+    bit [AW-1:0] word_base,byte_address;
+    area=extent(rd); written=extent(wr);
+    if(area.high<written.low || written.high<area.low) return 0;
+    width=1<<wr.size; span=width*wr.beats.size();
+    aligned=wr.address[11:0]-wr.address[11:0]%width;
+    foreach(wr.beats[j]) begin
+      offset=aligned;
+      if(wr.kind==1) offset+=j*width;
+      if(wr.kind==2) offset=aligned-aligned%span+(aligned+j*width)%span;
+      word_base=wr.address; word_base[11:0]=offset-offset%B;
+      for(int lane=0;lane<B;lane++) if(wr.strobes[j][lane]) begin
+        byte_address=word_base+lane;
+        if(byte_address>=area.low && byte_address<=area.high) return 1;
+      end
+    end
+    return 0;
+  endfunction
+  function automatic logic [1:0] resolve_code(input request_t req,input logic [1:0] code);
+    if(req.malformed) return 2'b10;
+    if(!req.managed_exclusive || !req.exclusive || $isunknown(code) || code[1]) return code;
+    return (!req.op.write_en || req.write_permitted)?2'b01:2'b00;
+  endfunction
   longint unsigned next_ticket=1,discarded_replies=0;
   bit target_running;
   function automatic request_t sample_address(bit wr);
@@ -453,6 +488,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     typedef tag_t fifo_t[$];
     fifo_t aw_fifo,order_r[bit[IW-1:0]],order_b[bit[IW-1:0]],scheduled;
     request_t transactions[tag_t],q;
+    request_t reservations[source_id_t];
+    bit armed[source_id_t];
+    bit manage;
+    source_id_t invalidate_ids[$];
     reply_t replies[tag_t],response;
     write_beat_t w_fifo[$],beat_in;
     int progress[tag_t];
@@ -460,7 +499,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     tag_t active_b,active_r,hold_read,t;
     int nr,nw;
     bit take_aw,take_ar,take_w,take_b,take_r;
-    nr=0; nw=0;
+    nr=0; nw=0; manage=automatic_exclusive;
     forever begin
       @(negedge clk);
       awready=!stall_aw && nw<max_outstanding;
@@ -477,14 +516,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         if(q.op.write_en) begin
           if(bvalid || order_b[q.op.id][0]!=t) continue;
           active_b=t; bid=q.op.id; bvalid=1;
-          bresp=q.malformed?2'b10:replies[t].codes.size()?replies[t].codes[0]:0;
+          bresp=resolve_code(q,replies[t].codes.size()?replies[t].codes[0]:0);
         end else begin
           int k;
           if(rvalid || order_r[q.op.id][0]!=t || (hold_read && hold_read!=t)) continue;
           k=progress[t]; active_r=t; rid=q.op.id; rvalid=1;
           rlast=k+1==q.op.beats.size();
           rdata=k<replies[t].data.size()?replies[t].data[k]:'0;
-          rresp=q.malformed?2'b10:k<replies[t].codes.size()?replies[t].codes[k]:0;
+          rresp=resolve_code(q,k<replies[t].codes.size()?replies[t].codes[k]:0);
           if(!allow_interleave) hold_read=t;
         end
         scheduled.delete(j); j--;
@@ -501,6 +540,11 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
       end
       if(take_r) begin
         t=active_r;
+        if(manage && reservations.exists(rid) && reservations[rid].ticket==t) begin
+          if(rresp!==2'b01) begin
+            reservations.delete(rid); armed.delete(rid);
+          end else if(rlast) armed[rid]=1;
+        end
         if(rlast) begin
           void'(order_r[rid].pop_front()); nr--; hold_read=0;
           if(!order_r[rid].size()) order_r.delete(rid);
@@ -513,7 +557,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         order_b[q.op.id].push_back(t); aw_fifo.push_back(t); nw++;
       end
       if(take_ar) begin
-        q=sample_address(0); t=q.ticket; transactions[t]=q; progress[t]=0;
+        q=sample_address(0); t=q.ticket;
+        q.managed_exclusive=manage;
+        if(manage && q.exclusive) begin
+          reservations.delete(q.op.id); armed.delete(q.op.id);
+          if(!q.malformed) begin
+            reservations[q.op.id]=q; armed[q.op.id]=0;
+          end
+        end
+        transactions[t]=q; progress[t]=0;
         if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
         order_r[q.op.id].push_back(t); posted[t]=1; captured.put(q); nr++;
       end
@@ -527,6 +579,26 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
         if(beat_in.last===1 || progress[t]==transactions[t].op.beats.size()) begin
           void'(aw_fifo.pop_front()); q=transactions[t];
           q.malformed|=beat_in.last!==1 || progress[t]!=q.op.beats.size() || !legal_operation(q.op);
+          q.managed_exclusive=manage;
+          q.write_permitted=!q.malformed && !q.exclusive;
+          if(manage) begin
+            foreach(q.op.strobes[j]) if($isunknown(q.op.strobes[j])) q.malformed=1;
+            if(q.malformed) q.write_permitted=0;
+            if(q.exclusive && reservations.exists(q.op.id)) begin
+              q.write_permitted=!q.malformed && armed[q.op.id] &&
+                                same_reservation(reservations[q.op.id],q);
+              reservations.delete(q.op.id); armed.delete(q.op.id);
+            end
+            if(q.write_permitted) begin
+              invalidate_ids.delete();
+              foreach(reservations[id]) begin
+                if(touches(q.op,reservations[id].op)) invalidate_ids.push_back(id);
+              end
+              foreach(invalidate_ids[j]) begin
+                reservations.delete(invalidate_ids[j]); armed.delete(invalidate_ids[j]);
+              end
+            end
+          end
           transactions[t]=q; posted[t]=1; captured.put(q);
         end
       end

@@ -71,7 +71,7 @@ See [multi-step UVM operations](spec/services.md) for command fields and an exam
 
 ## Parameterized UVM integration
 
-AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The target policy is responsible for reservations and side effects.
+AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The default target policy delegates reservations and side effects to the application. Enable automatic_exclusive for per-ID reservation tracking and gate application writes with write_permitted.
 
 See [interface types and example](spec/typed_uvm.md).
 
@@ -79,3 +79,7 @@ See [interface types and example](spec/typed_uvm.md).
 ## Wide AXI dependency scheduling
 
 See [ordered windows](spec/ordering.md) for overlapping accesses with different IDs.
+
+## Wide exclusive transfers
+
+See [reservation tracking, masked updates and retry outcomes](spec/exclusive.md).

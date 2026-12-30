@@ -19,3 +19,7 @@ See [combined transfers](combinations.md), [advanced modes](modes.md), [profile 
 ## Status
 
 Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+## Wide exclusive transfers
+
+See [reservation tracking, masked updates and retry outcomes](exclusive.md).

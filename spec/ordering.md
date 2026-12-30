@@ -24,3 +24,7 @@ The scheduler conservatively includes masked lanes within the transfer and treat
 A response error retires a dependency and sets status 2. Check individual response codes before consuming results. Split requests across windows for data-dependent decisions or to stop on the first failed response. Budget enough cycles for all dependencies. A reset, malformed response stream or timeout aborts the outstanding window. The responder must be able to complete earlier requests without waiting for dependent requests.
 
 This is a source scheduling option. It does not provide memory barriers across managers or track aliases through remapping. Runtime qualification is pending.
+
+## Wide exclusive transfers
+
+See [reservation tracking, masked updates and retry outcomes](exclusive.md).

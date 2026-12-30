@@ -115,6 +115,84 @@ class axi_wide_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_item
   endtask
 endclass
 
+// One exclusive read followed by a byte-masked conditional write.
+// The sequencer remains available between operations to permit contention.
+class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8) extends uvm_sequence #(axi_wide_item #(AW,DW,IW));
+  typedef axi_wide_rmw_seq #(AW,DW,IW) self_t;
+  typedef axi_wide_item #(AW,DW,IW) item_t;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
+  typedef types_t::operation_t op_t;
+  typedef types_t::attributes_t attr_t;
+  `uvm_object_param_utils(self_t)
+  bit [AW-1:0] address;
+  bit [IW-1:0] id;
+  bit [2:0] size=$clog2(DW/8);
+  bit [1:0] kind=1;
+  attr_t attributes;
+  logic [7:0] replacement[$],original[$];
+  bit enabled[$];
+  int unsigned retries,budget=200000,attempts;
+  item_t history[$];
+  int status;
+  function new(string name="axi_wide_rmw_seq");
+    super.new(name);
+  endfunction
+  virtual function logic [7:0] updated_byte(int index,logic [7:0] old_value);
+    return replacement[index];
+  endfunction
+  virtual task body();
+    int width,count,n;
+    attr_t attr;
+    op_t rd;
+    item_t window;
+    history.delete(); original.delete(); status=1; attempts=0;
+    width=1<<size; count=replacement.size(); n=count/width;
+    if(!budget || !count || count>128 || width>DW/8 || count%width ||
+       !(n inside {1,2,4,8,16}) || address%count || !(kind inside {1,2}) ||
+       (kind==2 && n==1) || (enabled.size() && enabled.size()!=count)) return;
+    attr=attributes; attr.exclusive=1;
+    rd.write_en=0; rd.address=address; rd.size=size; rd.kind=kind; rd.id=id;
+    repeat(n) rd.beats.push_back('x);
+    forever begin
+      op_t wr;
+      attempts++; original.delete();
+      window=new("exclusive_read"); window.budget=budget;
+      window.operations.push_back(rd); window.attributes.push_back(attr);
+      start_item(window); finish_item(window); history.push_back(window);
+      status=window.status; if(status) return;
+      wr=window.operations[0];
+      if(wr.responses.size()!=n) begin status=5; return; end
+      foreach(wr.responses[j]) if(wr.responses[j]!==2'b01) begin status=6; return; end
+      wr.write_en=1; wr.responses.delete();
+      for(int j=0;j<n;j++) begin
+        logic [DW/8-1:0] lanes;
+        int lane;
+        lanes='0; lane=(address+j*width)%(DW/8);
+        for(int k=0;k<width;k++) begin
+          int index;
+          index=j*width+k;
+          original.push_back(wr.beats[j][8*(lane+k)+:8]);
+          lanes[lane+k]=enabled.size()?enabled[index]:1;
+        end
+        wr.strobes.push_back(lanes);
+      end
+      foreach(original[i]) begin
+        int lane;
+        lane=(address+i)%(DW/8);
+        if(wr.strobes[i/width][lane])
+          wr.beats[i/width][8*lane+:8]=updated_byte(i,original[i]);
+      end
+      window=new("exclusive_write"); window.budget=budget;
+      window.operations.push_back(wr); window.attributes.push_back(attr);
+      start_item(window); finish_item(window); history.push_back(window);
+      status=window.status; if(status) return;
+      if(window.operations[0].responses.size()!=1) begin status=5; return; end
+      if(window.operations[0].responses[0]===2'b01) return;
+      if(attempts>retries) begin status=7; return; end
+    end
+  endtask
+endclass
+
 class axi_wide_driver #(int AW=40,DW=128,IW=8) extends uvm_driver #(axi_wide_item #(AW,DW,IW));
   typedef axi_wide_driver #(AW,DW,IW) self_t;
   typedef virtual axi_wide_if #(AW,DW,IW) vif_t;
