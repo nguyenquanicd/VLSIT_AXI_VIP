@@ -128,9 +128,47 @@ package axi_directory_pkg;
 endpackage
 
 // One outstanding transaction per caller. Issue aligned INCR bursts on a wide bus.
+package axi_bus_types_pkg;
+  timeunit 1ns; timeprecision 1ps;
+  class geometry #(int AW=40,DW=128,IW=8);
+    localparam int B=DW/8;
+    typedef struct {
+      bit write_en;
+      bit [AW-1:0] address;
+      bit [IW-1:0] id;
+      bit [1:0] kind;
+      bit [2:0] size;
+      logic [DW-1:0] beats[$];
+      logic [B-1:0] strobes[$];
+      logic [1:0] responses[$];
+    } operation_t;
+    typedef struct {
+      longint unsigned ticket;
+      operation_t op;
+      logic [2:0] prot;
+      logic [3:0] cache,qos,region;
+      bit exclusive;
+      bit malformed;
+    } request_t;
+    typedef struct {
+      longint unsigned ticket;
+      logic [DW-1:0] data[$];
+      logic [1:0] codes[$];
+      int unsigned delay_cycles;
+    } reply_t;
+
+    typedef struct packed {
+      bit [2:0] prot;
+      bit [3:0] cache,qos,region;
+      bit exclusive;
+    } attributes_t;
+  endclass
+endpackage
+
 interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   timeunit 1ns; timeprecision 1ps;
   localparam int B=DW/8;
+  typedef axi_bus_types_pkg::geometry #(AW,DW,IW) types_t;
   logic [AW-1:0] awaddr,araddr;
   logic [IW-1:0] awid,arid,bid,rid;
   logic [DW-1:0] wdata,rdata;
@@ -203,16 +241,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     idle();
   endtask
 
-  typedef struct {
-    bit write_en;
-    bit [AW-1:0] address;
-    bit [IW-1:0] id;
-    bit [1:0] kind;
-    bit [2:0] size;
-    logic [DW-1:0] beats[$];
-    logic [B-1:0] strobes[$];
-    logic [1:0] responses[$];
-  } operation_t;
+  typedef types_t::operation_t operation_t;
   function automatic bit legal_operation(input operation_t op);
     int n,bytes,first,span;
     logic [B-1:0] mask;
@@ -241,16 +270,29 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     return lanes;
   endfunction
   // Each accepted address owns one response queue entry. W follows AW order.
+  typedef types_t::attributes_t attributes_t;
+  function automatic bit legal_exclusive(input operation_t op);
+    int span;
+    span=op.beats.size()*(1<<op.size);
+    return op.beats.size() inside {1,2,4,8,16} && span<=128 && op.address%span==0;
+  endfunction
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
                               output int status);
+    attributes_t defaults[$];
+    issue_window_with_attributes(ops,defaults,timeout,status);
+  endtask
+  task automatic issue_window_with_attributes(inout operation_t ops[$],
+      input attributes_t attributes[$],input int unsigned timeout,output int status);
     typedef int indices_t[$];
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
     int nr,nw;
     bit done,fault;
     status=1; nr=0; nw=0;
-    if(!timeout || !ops.size()) return;
+    if(!timeout || !ops.size() || (attributes.size() && attributes.size()!=ops.size())) return;
+    if(!attributes.size()) repeat(ops.size()) attributes.push_back('0);
     foreach(ops[i]) begin
       if(!legal_operation(ops[i])) return;
+      if(attributes[i].exclusive && !legal_exclusive(ops[i])) return;
       if(ops[i].write_en) nw++; else nr++;
     end
     foreach(ops[i]) ops[i].responses.delete();
@@ -263,7 +305,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
             begin
               foreach(ops[i]) if(ops[i].write_en) begin
                 awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
-                awlen=ops[i].beats.size()-1; awburst=ops[i].kind; awvalid=1;
+                awlen=ops[i].beats.size()-1; awburst=ops[i].kind;
+                {awprot,awcache,awqos,awregion,awlock}=attributes[i];
+                awvalid=1;
                 do @(posedge clk); while(awready!==1);
                 if(!write_ids.exists(awid)) write_ids[awid]={};
                 write_ids[awid].push_back(i);
@@ -291,14 +335,16 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 end
                 index=write_ids[bid].pop_front();
                 ops[index].responses.push_back(bresp);
-                if(bresp!==0) status=2;
+                if(bresp!==0 && !(attributes[index].exclusive && bresp===1)) status=2;
               end
               @(negedge clk); bready=0;
             end
             begin
               foreach(ops[i]) if(!ops[i].write_en) begin
                 arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
-                arburst=ops[i].kind; arlen=ops[i].beats.size()-1; arvalid=1;
+                arburst=ops[i].kind; arlen=ops[i].beats.size()-1;
+                {arprot,arcache,arqos,arregion,arlock}=attributes[i];
+                arvalid=1;
                 do @(posedge clk); while(arready!==1);
                 if(!read_ids.exists(arid)) read_ids[arid]={};
                 read_ids[arid].push_back(i);
@@ -315,7 +361,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
                 end
                 index=read_ids[rid][0]; j=ops[index].responses.size();
                 ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
-                if(rresp!==0) status=2;
+                if(rresp!==0 && !(attributes[index].exclusive && rresp===1)) status=2;
                 if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
                 if(rlast) begin void'(read_ids[rid].pop_front()); nr--; end
               end
@@ -335,20 +381,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
   endtask
 
   // Target side. The caller provides response contents, never a reference DUT.
-  typedef struct {
-    longint unsigned ticket;
-    operation_t op;
-    logic [2:0] prot;
-    logic [3:0] cache,qos,region;
-    bit exclusive;
-    bit malformed;
-  } request_t;
-  typedef struct {
-    longint unsigned ticket;
-    logic [DW-1:0] data[$];
-    logic [1:0] codes[$];
-    int unsigned delay_cycles;
-  } reply_t;
+  typedef types_t::request_t request_t;
+  typedef types_t::reply_t reply_t;
   typedef struct packed {logic [DW-1:0] data; logic [B-1:0] mask; logic last;} write_beat_t;
   mailbox #(request_t) captured=new();
   mailbox #(reply_t) pending=new();
@@ -368,7 +402,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     q.malformed=wr?$isunknown({awaddr,awid,awsize,awlen,awburst}):
                    $isunknown({araddr,arid,arsize,arlen,arburst});
     repeat(q.malformed?1:1+int'(wr?awlen:arlen)) q.op.beats.push_back('x);
-    q.malformed|=!legal_operation(q.op);
+    q.malformed|=!legal_operation(q.op) || $isunknown(wr?awlock:arlock) ||
+                 (q.exclusive && !legal_exclusive(q.op));
     return q;
   endfunction
   task automatic target_idle();

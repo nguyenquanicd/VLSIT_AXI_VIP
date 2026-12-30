@@ -64,3 +64,10 @@ Runtime qualification remains deferred.
 In FIFO mode use peer.post_read for R and peer.post for B. Ticket mode accepts responses in arbitrary order. Separate cyclic arbiters select the oldest eligible burst per ID for each direction. Read bursts may interleave at beat boundaries. A stalled beat retains its payload. A delayed response holds up later requests of the same ID and direction. Delay counts reference cycles after posting. Set depth high enough to hold all dependent requests.
 
 See [response policy and reset behavior](spec/responder.md).
+
+
+## Parameterized UVM integration
+
+AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The target policy is responsible for reservations and side effects.
+
+See [interface types and example](spec/typed_uvm.md).

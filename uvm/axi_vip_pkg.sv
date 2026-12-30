@@ -12,4 +12,5 @@ package axi_vip_pkg;
   `include "axi_seq.svh"
   `include "axi_library.svh"
   `include "axi_responder.svh"
+  `include "axi_wide.svh"
 endpackage

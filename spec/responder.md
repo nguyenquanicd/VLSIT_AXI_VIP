@@ -4,7 +4,7 @@ Queued AXI4 target with concurrent read/write, per-ID response routing, narrow a
 
 ## Connection
 
-Compile sim/axi_vip.f with UVM. Use axi_responder_if on the peer side and connect external pins by name. clk is the reference clock and rst_n is asynchronous active low. The axi_responder component in axi_vip_pkg is a separate active component. Do not attach another active driver to its outputs. For non-default interface parameters, call serve directly from the testbench instead of using the default-width component.
+Compile sim/axi_vip.f with UVM. Use axi_responder_if on the peer side and connect external pins by name. clk is the reference clock and rst_n is asynchronous active low. The axi_responder component in axi_vip_pkg is a separate active component. Do not attach another active driver to its outputs. For non-default widths see the parameterized UVM integration guide.
 
 ~~~systemverilog
 // In the build phase of an environment that owns a virtual interface named bus
@@ -75,3 +75,10 @@ reply_to returns zero for a foreign, duplicate, stale or unissued handle. It cop
 ### Reset and ownership
 
 Each observation is a packet snapshot with a monotonically increasing ticket and the current reset epoch. The UVM post method copies its argument. Configure flush_on_reset before service to discard pending requests and queued responses at an asserted reset during service. This includes any keyed policies, AXI read replies, UART mirror or USB endpoint queues present in this interface. Configuration tables and mapped storage remain separate. The default retains queued traffic. Direct users can call discard_queued while service is quiescent. Runtime qualification remains deferred.
+
+
+## Parameterized UVM integration
+
+AW, DW and IW select address, data and ID widths. Pre-size read beats. Optional attributes has one entry per operation and packs PROT, CACHE, QOS, REGION and exclusive. Empty attributes select zero sidebands. The direct task is issue_window_with_attributes. Inspect individual response codes for exclusive success. EXOKAY and OKAY both complete an exclusive request without a transport error. The target policy is responsible for reservations and side effects.
+
+See [interface types and example](typed_uvm.md).
