@@ -1,4 +1,4 @@
-module axi_checker(
+interface axi_checker(
   input logic clk,
   input logic rst_n,
   input logic [31:0] awaddr,
@@ -36,4 +36,4 @@ module axi_checker(
     wvalid && !wready |=> wvalid && $stable({wdata,wstrb,wlast})) else $error(axi_chk_pkg::CHECK_ID);
   c_axi_activity: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
     (awvalid && awready) || (wvalid && wready) || (bvalid && bready) || (arvalid && arready) || (rvalid && rready));
-endmodule
+endinterface
