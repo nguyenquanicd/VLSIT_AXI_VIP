@@ -1,0 +1,21 @@
+# AXI4 · Concurrent wide reads and writes across IDs and burst types
+
+## Usage
+
+Build axi_wide_if.operation_t entries with write_en, address, id, kind (0 FIXED, 1 INCR, 2 WRAP), size as log2(bytes), beats and optional strobes. Pre-size reads. issue_window launches independent address, data and response workers. Transactions with repeated IDs complete in issue order per direction. Keep data in physical lanes even for unaligned and narrow beats. Reads fill beats. responses holds one B code or one R code per beat. Status 5 reports ID or RLAST errors. Call idle before use and reset the link following cancellation.
+
+## Integration
+
+AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one.
+
+Use sim/axi_vip.f from the VIP root with the UVM library available. Instantiate optional interfaces explicitly. Assign one owner per driven signal and provide reset and a testbench timeout.
+
+## Implementation
+
+- [hdl/axi_advanced.sv](../hdl/axi_advanced.sv)
+
+See [advanced modes](modes.md), [profile API](profiles.md), [earlier extensions](extensions.md), [responder](responder.md) and [transfer tasks](block_api.md).
+
+## Status
+
+Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.

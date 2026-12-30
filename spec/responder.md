@@ -22,7 +22,7 @@ Use read_replies for AR, replies for B. Within each direction responses follow a
 
 ## Limits
 
-Wide bursts use power-of-two DW 8–1024, AW 12–64, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills. See [extension API](extensions.md) for details. No qualification results.
+AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 
@@ -44,3 +44,8 @@ See the [profile API and configuration](profiles.md). Runtime qualification is d
 ## Wide AXI INCR, exact byte access and shared snoop directory
 
 See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.
+
+
+## Concurrent wide reads and writes across IDs and burst types
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.

@@ -27,7 +27,7 @@ The initial single-role scope is extended below. This is an unqualified source e
 
 AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows. Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
 
-Wide bursts use power-of-two DW 8–1024, AW 12–64, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills. See [responder usage](responder.md).
+AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one. See [responder usage](responder.md).
 
 
 ## Extended profile
@@ -43,3 +43,8 @@ See the [profile API and configuration](profiles.md). Runtime qualification is d
 ## Wide AXI INCR, exact byte access and shared snoop directory
 
 See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.
+
+
+## Concurrent wide reads and writes across IDs and burst types
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.

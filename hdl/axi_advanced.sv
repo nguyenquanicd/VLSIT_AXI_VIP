@@ -197,4 +197,135 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
     if(!done) status=rst_n===1?3:4;
     idle();
   endtask
+
+  typedef struct {
+    bit write_en;
+    bit [AW-1:0] address;
+    bit [IW-1:0] id;
+    bit [1:0] kind;
+    bit [2:0] size;
+    logic [DW-1:0] beats[$];
+    logic [B-1:0] strobes[$];
+    logic [1:0] responses[$];
+  } operation_t;
+  function automatic bit legal_operation(input operation_t op);
+    int n,bytes,first,span;
+    logic [B-1:0] mask;
+    n=op.beats.size(); bytes=1<<op.size;
+    if(!n || n>256 || op.kind==3 || bytes>B ||
+       (op.strobes.size() && op.strobes.size()!=n)) return 0;
+    if(!op.kind && n>16) return 0;
+    if(op.kind==2 && (!(n inside {2,4,8,16}) || op.address%bytes)) return 0;
+    first=op.address[11:0]; span=(op.kind==0?1:n)*bytes;
+    if(op.kind==1 && first-first%bytes+span>4096) return 0;
+    if(op.write_en) foreach(op.beats[j]) begin
+      mask=operation_lanes(op,j);
+      if(op.strobes.size() && (op.strobes[j]&~mask)!==0) return 0;
+    end
+    return 1;
+  endfunction
+  function automatic logic [B-1:0] operation_lanes(input operation_t op,input int j);
+    int bytes,offset,aligned,span,start_lane;
+    logic [B-1:0] lanes;
+    bytes=1<<op.size; offset=op.address[11:0]; aligned=offset-offset%bytes;
+    span=bytes*op.beats.size();
+    if(op.kind==1 && j) offset=aligned+j*bytes;
+    if(op.kind==2) offset=aligned-aligned%span+(aligned+j*bytes)%span;
+    start_lane=offset%B; lanes='0;
+    for(int k=start_lane;k<start_lane+bytes-offset%bytes;k++) lanes[k]=1;
+    return lanes;
+  endfunction
+  // Each accepted address owns one response queue entry. W follows AW order.
+  task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
+                              output int status);
+    typedef int indices_t[$];
+    indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
+    int nr,nw;
+    bit done,fault;
+    status=1; nr=0; nw=0;
+    if(!timeout || !ops.size()) return;
+    foreach(ops[i]) begin
+      if(!legal_operation(ops[i])) return;
+      if(ops[i].write_en) nw++; else nr++;
+    end
+    foreach(ops[i]) ops[i].responses.delete();
+    status=0;
+    fork begin
+      fork
+        begin
+          @(negedge clk);
+          fork
+            begin
+              foreach(ops[i]) if(ops[i].write_en) begin
+                awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
+                awlen=ops[i].beats.size()-1; awburst=ops[i].kind; awvalid=1;
+                do @(posedge clk); while(awready!==1);
+                if(!write_ids.exists(awid)) write_ids[awid]={};
+                write_ids[awid].push_back(i);
+                @(negedge clk); awvalid=0;
+              end
+            end
+            begin
+              foreach(ops[i]) if(ops[i].write_en) begin
+                for(int j=0;j<ops[i].beats.size();j++) begin
+                  wvalid=1; wdata=ops[i].beats[j]; wlast=j+1==ops[i].beats.size();
+                  wstrb=ops[i].strobes.size()?ops[i].strobes[j]:operation_lanes(ops[i],j);
+                  do @(posedge clk); while(wready!==1);
+                  @(negedge clk);
+                end
+                wvalid=0; wlast=0;
+              end
+            end
+            begin
+              bready=nw!=0;
+              repeat(nw) begin
+                int index;
+                do @(posedge clk); while(bvalid!==1);
+                if($isunknown(bid) || !write_ids.exists(bid) || !write_ids[bid].size()) begin
+                  fault=1; break;
+                end
+                index=write_ids[bid].pop_front();
+                ops[index].responses.push_back(bresp);
+                if(bresp!==0) status=2;
+              end
+              @(negedge clk); bready=0;
+            end
+            begin
+              foreach(ops[i]) if(!ops[i].write_en) begin
+                arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
+                arburst=ops[i].kind; arlen=ops[i].beats.size()-1; arvalid=1;
+                do @(posedge clk); while(arready!==1);
+                if(!read_ids.exists(arid)) read_ids[arid]={};
+                read_ids[arid].push_back(i);
+                @(negedge clk); arvalid=0;
+              end
+            end
+            begin
+              rready=nr!=0;
+              while(nr) begin
+                int index,j;
+                do @(posedge clk); while(rvalid!==1);
+                if($isunknown(rid) || !read_ids.exists(rid) || !read_ids[rid].size()) begin
+                  fault=1; break;
+                end
+                index=read_ids[rid][0]; j=ops[index].responses.size();
+                ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
+                if(rresp!==0) status=2;
+                if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
+                if(rlast) begin void'(read_ids[rid].pop_front()); nr--; end
+              end
+              @(negedge clk); rready=0;
+            end
+          join
+          done=1;
+        end
+        wait(fault || rst_n!==1);
+        repeat(timeout) @(posedge clk);
+      join_any
+      disable fork;
+    end join
+    if(fault) status=5;
+    else if(!done) status=rst_n===1?3:4;
+    idle();
+  endtask
 endinterface

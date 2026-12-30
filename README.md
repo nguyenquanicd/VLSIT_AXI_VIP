@@ -26,7 +26,7 @@ Queued AXI4 target with concurrent read/write, per-ID response routing, narrow a
 
 Set exclusive on the sequence item for a naturally aligned exclusive request. Inspect the actual response code for EXOKAY. The issue_window task accepts up to sixteen aligned single-beat requests with distinct IDs and reorders replies into input order.
 
-**Current limits** — Wide bursts use power-of-two DW 8–1024, AW 12–64, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills.
+**Current limits** — AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one.
 
 
 ## Extended profile
@@ -42,3 +42,8 @@ See the [profile API and configuration](spec/profiles.md). Runtime qualification
 ## Wide AXI INCR, exact byte access and shared snoop directory
 
 See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.
+
+
+## Concurrent wide reads and writes across IDs and burst types
+
+See the [combined mode API](spec/combinations.md). Runtime qualification is deferred.

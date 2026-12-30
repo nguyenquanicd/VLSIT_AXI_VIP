@@ -6,7 +6,7 @@ Call exact_bytes on the 32-bit interface for separate byte transactions without 
 
 ## Integration
 
-Wide bursts use power-of-two DW 8–1024, AW 12–64, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills.
+AW 12–64, power-of-two DW 8–1024. Submit legal bursts per 4 KiB region. For same-address dependencies, complete the first window before issuing the dependent one.
 
 Use sim/axi_vip.f from the VIP root with the UVM library available. Instantiate optional interfaces explicitly. Assign one owner per driven signal and provide reset and a testbench timeout.
 
@@ -20,3 +20,8 @@ See [profile API](profiles.md), [earlier extensions](extensions.md), [responder]
 ## Status
 
 Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Runtime qualification is NOT_RUN. Stimulus policies cannot serve as independent RTL DUTs.
+
+
+## Concurrent wide reads and writes across IDs and burst types
+
+See the [combined mode API](combinations.md). Runtime qualification is deferred.

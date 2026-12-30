@@ -25,3 +25,8 @@ See the [profile API and configuration](spec/profiles.md). Runtime qualification
 ## Wide AXI INCR, exact byte access and shared snoop directory
 
 See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.
+
+
+## Concurrent wide reads and writes across IDs and burst types
+
+See the [combined mode API](spec/combinations.md). Runtime qualification is deferred.
