@@ -75,5 +75,7 @@
   "advanced_modes": "Wide AXI INCR, exact byte access and shared snoop directory",
   "combinations": "Concurrent wide reads and writes across IDs and burst types",
   "peer_features": "Queued wide AXI target with independent AW, W, AR, B and R channels",
-  "peer_constraints": "Every accepted request needs a reply. Missing read words and codes default to zero. Malformed requests return SLVERR. Reset cancels outstanding tickets."
+  "peer_constraints": "Every accepted request needs a reply. Missing read words and codes default to zero. Malformed requests return SLVERR. Reset cancels outstanding tickets.",
+  "decoder": "AXI burst reconstruction across five channels",
+  "decoder_config": "The standard interface decodes 32-bit data and four-bit IDs. Connect the wide target API separately for other widths."
 }

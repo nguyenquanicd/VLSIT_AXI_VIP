@@ -52,3 +52,8 @@ See the [combined mode API](spec/combinations.md). Runtime qualification is defe
 ## Queued wide AXI target with independent AW, W, AR, B and R channels
 
 See the [peer and monitor API](spec/peer_modes.md). Runtime qualification is deferred.
+
+
+## AXI burst reconstruction across five channels
+
+See the [decoded transfer API](spec/monitor.md). Clone any published transaction before retaining or modifying it. Runtime qualification is deferred.
