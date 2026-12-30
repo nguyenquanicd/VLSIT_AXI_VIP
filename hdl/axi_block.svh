@@ -226,3 +226,23 @@ task automatic byte_window(input bit wr,input logic [31:0] start_addr,
     end
   end
 endtask
+
+
+// No adjacent-byte reads. Each request is one byte on its original lane.
+task automatic exact_bytes(input bit wr,input bit[31:0] address,
+    inout logic[7:0] bytes[$], output logic[1:0] codes[$]);
+  logic [31:0] words[$],strobes[$],responses[$];
+  int unsigned status,lane;
+  codes.delete();
+  if(64'(address)+bytes.size()>64'h100000000) $fatal(1,"Address wrap");
+  foreach(bytes[i]) begin
+    lane=(address+i)%4;
+    words.delete(); strobes.delete();
+    words.push_back(32'(bytes[i])<<(8*lane)); strobes.push_back(1<<lane);
+    transfer_block(0,address+i,wr,0,0,1,0,0,0,0,words,strobes,responses,status);
+    if(!responses.size()) $fatal(1,"Missing AXI response");
+    codes.push_back(responses[0][1:0]);
+    if(!wr) bytes[i]=words[0][8*lane+:8];
+    if(status || responses[0][1]) return;
+  end
+endtask

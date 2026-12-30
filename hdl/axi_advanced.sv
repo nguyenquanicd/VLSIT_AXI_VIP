@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
+package axi_line_pkg;
+  timeunit 1ns; timeprecision 1ps;
+  typedef enum {INVALID, SHARED_CLEAN, SHARED_DIRTY, UNIQUE_CLEAN, UNIQUE_DIRTY} state_t;
+endpackage
 // Separate ACE-style snoop channel. Attach only to a coherent integration.
 interface axi_snoop_if(input logic clk,rst_n,acvalid,crready,cdready,
     input logic [31:0] acaddr,input logic [3:0] acsnoop,input logic [2:0] acprot);
@@ -35,7 +39,10 @@ interface axi_snoop_if(input logic clk,rst_n,acvalid,crready,cdready,
     end
   endtask
 // Opt-in snoop reply policy. Tags are scoped to one local snoop port.
-  typedef enum {INVALID, SHARED_CLEAN, SHARED_DIRTY, UNIQUE_CLEAN, UNIQUE_DIRTY} state_t;
+  typedef axi_line_pkg::state_t state_t;
+  localparam state_t INVALID=axi_line_pkg::INVALID,SHARED_CLEAN=axi_line_pkg::SHARED_CLEAN,
+    SHARED_DIRTY=axi_line_pkg::SHARED_DIRTY,UNIQUE_CLEAN=axi_line_pkg::UNIQUE_CLEAN,
+    UNIQUE_DIRTY=axi_line_pkg::UNIQUE_DIRTY;
   state_t state_by_tag[longint unsigned];
   packet contents[longint unsigned];
   int unsigned line_bytes=64;
@@ -71,5 +78,123 @@ interface axi_snoop_if(input logic clk,rst_n,acvalid,crready,cdready,
       end
       replies.put(r);
     end
+  endtask
+endinterface
+
+// Share a directory between snoop responders for the same address domain.
+// The fabric routes snoops. Cache clients call acquire on a local fill.
+package axi_directory_pkg;
+  timeunit 1ns; timeprecision 1ps;
+  import axi_responder_pkg::*;
+  import axi_line_pkg::*;
+  class directory;
+    virtual axi_snoop_if nodes[$];
+    int unsigned line_bytes;
+    function void attach(virtual axi_snoop_if node);
+      if(node==null || !node.line_bytes) $fatal(1,"Invalid cache node");
+      if(nodes.size() && node.line_bytes!=line_bytes) $fatal(1,"Cache line size mismatch");
+      foreach(nodes[i]) if(nodes[i]==node) $fatal(1,"Duplicate cache node");
+      line_bytes=node.line_bytes; nodes.push_back(node);
+    endfunction
+    function void acquire(int unsigned requester,longint unsigned addr,
+        bit exclusive,dirty,packet fallback);
+      longint unsigned tag;
+      packet source;
+      if(requester>=nodes.size() || (dirty && !exclusive)) $fatal(1,"Invalid acquisition");
+      tag=addr/line_bytes; source=fallback;
+      foreach(nodes[i]) begin
+        if(nodes[i].state_by_tag.exists(tag) &&
+           nodes[i].state_by_tag[tag] inside {UNIQUE_DIRTY,SHARED_DIRTY})
+          source=nodes[i].contents[tag];
+      end
+      if(source==null || source.data.size()!=line_bytes/4) $fatal(1,"Missing directory payload");
+      foreach(nodes[i]) if(i!=requester && nodes[i].state_by_tag.exists(tag)) begin
+        if(exclusive) begin
+          nodes[i].state_by_tag.delete(tag); nodes[i].contents.delete(tag);
+        end else if(nodes[i].state_by_tag[tag]==UNIQUE_DIRTY)
+          nodes[i].state_by_tag[tag]=SHARED_DIRTY;
+        else if(nodes[i].state_by_tag[tag]==UNIQUE_CLEAN)
+          nodes[i].state_by_tag[tag]=SHARED_CLEAN;
+      end
+      if(exclusive) begin
+        if(dirty || source!=fallback) nodes[requester].fill(addr,UNIQUE_DIRTY,source);
+        else nodes[requester].fill(addr,UNIQUE_CLEAN,source);
+      end else if(!nodes[requester].state_by_tag.exists(tag) ||
+          !(nodes[requester].state_by_tag[tag] inside {UNIQUE_DIRTY,SHARED_DIRTY}))
+        nodes[requester].fill(addr,SHARED_CLEAN,source);
+      else nodes[requester].fill(addr,SHARED_DIRTY,source);
+    endfunction
+  endclass
+endpackage
+
+// One outstanding transaction per caller. Issue aligned INCR bursts on a wide bus.
+interface axi_wide_if #(parameter int AW=40,DW=128,IW=8)(input logic clk,rst_n);
+  timeunit 1ns; timeprecision 1ps;
+  localparam int B=DW/8;
+  logic [AW-1:0] awaddr,araddr;
+  logic [IW-1:0] awid,arid,bid,rid;
+  logic [DW-1:0] wdata,rdata;
+  logic [B-1:0] wstrb;
+  logic [7:0] awlen,arlen;
+  logic [2:0] awsize,arsize;
+  logic [1:0] awburst,arburst,bresp,rresp;
+  logic awvalid,awready,wvalid,wready,wlast,bvalid,bready;
+  logic arvalid,arready,rvalid,rready,rlast;
+  initial if(AW<12 || AW>64 || DW<8 || DW>1024 || (DW&(DW-1)) || IW<1)
+    $fatal(1,"Wide AXI parameters");
+  task automatic idle();
+    awvalid=0; wvalid=0; bready=0; arvalid=0; rready=0; wlast=0;
+  endtask
+  task automatic burst(input bit wr,input bit[AW-1:0] addr,input bit[IW-1:0] id,
+      inout logic[DW-1:0] words[$],input logic[B-1:0] masks[$],
+      input int unsigned timeout,output int status);
+    bit done;
+    int n;
+    n=words.size(); status=1;
+    if(!n || n>256 || !timeout || addr%B || addr[11:0]+n*B>4096 ||
+       (masks.size() && masks.size()!=n)) return;
+    status=0;
+    fork begin
+      fork
+        begin
+          @(negedge clk);
+          if(wr) begin
+            fork
+              begin
+                awaddr=addr; awid=id; awlen=n-1; awsize=$clog2(B); awburst=1; awvalid=1;
+                do @(posedge clk); while(awready!==1);
+                @(negedge clk); awvalid=0;
+              end
+              begin
+                foreach(words[i]) begin
+                  wvalid=1; wlast=i==n-1; wdata=words[i]; wstrb=masks.size()?masks[i]:'1;
+                  do @(posedge clk); while(wready!==1);
+                  @(negedge clk);
+                end
+                wvalid=0; wlast=0;
+              end
+            join
+            bready=1;
+            do @(posedge clk); while(bvalid!==1);
+            if(bid!==id || bresp!==0) status=2;
+          end else begin
+            araddr=addr; arid=id; arlen=n-1; arsize=$clog2(B); arburst=1; arvalid=1;
+            do @(posedge clk); while(arready!==1);
+            @(negedge clk); arvalid=0; rready=1;
+            foreach(words[i]) begin
+              do @(posedge clk); while(rvalid!==1);
+              words[i]=rdata;
+              if(rid!==id || rresp!==0 || rlast!==(i==n-1)) status=2;
+            end
+          end
+          @(negedge clk); done=1;
+        end
+        wait(rst_n!==1);
+        repeat(timeout) @(posedge clk);
+      join_any
+      disable fork;
+    end join
+    if(!done) status=rst_n===1?3:4;
+    idle();
   endtask
 endinterface

@@ -6,7 +6,7 @@ Call burst_window(wr, addresses, lengths, payload, codes) on the host. Supply le
 
 ## Integration limits
 
-32-bit address/data bus. Partial reads can touch adjacent bytes. Reserve windows for normal memory. The local line policy does not coordinate other caches.
+Wide bursts use power-of-two DW 8–1024, AW 12–64, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills.
 
 Use the updated sim/axi_vip.f from the repository root with UVM compiled first. Additional standalone interfaces and modules require explicit instantiation. The default UVM agent does not automatically enable them. Run standalone tasks only while their pins have no other active driver. Provide external reset and timeout handling.
 
@@ -25,3 +25,8 @@ Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Development source 
 ## Unaligned byte windows and a stateful snoop responder
 
 See the [profile API and configuration](profiles.md). Runtime qualification is deferred.
+
+
+## Wide AXI INCR, exact byte access and shared snoop directory
+
+See the [advanced mode API and configuration](modes.md). Runtime qualification is deferred.

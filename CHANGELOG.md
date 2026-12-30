@@ -20,3 +20,8 @@ Outstanding multi-beat INCR, reservation tracking and separate snoop service. Se
 ## Unaligned byte windows and a stateful snoop responder
 
 See the [profile API and configuration](spec/profiles.md). Runtime qualification is deferred.
+
+
+## Wide AXI INCR, exact byte access and shared snoop directory
+
+See the [advanced mode API and configuration](spec/modes.md). Runtime qualification is deferred.

@@ -3,7 +3,7 @@
   "tag": "axi",
   "protocol": "AXI4",
   "scope": "Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels",
-  "deferred": "32-bit address/data bus. Partial reads can touch adjacent bytes. Reserve windows for normal memory. The local line policy does not coordinate other caches.",
+  "deferred": "Wide bursts use power-of-two DW 8\u20131024, AW 12\u201364, one outstanding burst, aligned within one 4 KiB page. Concurrent ID windows use the 32-bit API. The interconnect routes snoops and orders fills.",
   "outputs": {
     "awaddr": 32,
     "awvalid": 1,
@@ -71,5 +71,6 @@
   "responder": "Queued AXI4 target with concurrent read/write, per-ID response routing, narrow and unaligned lane support, lock metadata and exclusive response injection",
   "role_extension": "AXI4 independent queues, unaligned INCR/FIXED, exclusive signaling and concurrent ID windows",
   "extensions": "Outstanding multi-beat INCR, reservation tracking and separate snoop service",
-  "profile": "Unaligned byte windows and a stateful snoop responder"
+  "profile": "Unaligned byte windows and a stateful snoop responder",
+  "advanced_modes": "Wide AXI INCR, exact byte access and shared snoop directory"
 }
