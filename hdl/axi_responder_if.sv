@@ -2,6 +2,9 @@
 package axi_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
   class packet;
+    longint unsigned ticket;
+    int unsigned epoch;
+    bit needs_reply;
     bit [63:0] address;
     bit [31:0] id,meta,code;
     bit write;
@@ -34,7 +37,11 @@ interface axi_responder_if  (
   mailbox #(packet) replies=new();
   bit blocking_reply=0;
   bit running=0;
+  bit flush_on_reset=0;
   int unsigned reset_epoch=0;
+  bit ticket_mode=0;
+  longint unsigned due[longint unsigned];
+  packet issued[longint unsigned],answers[longint unsigned];
   task automatic next_reply(output packet p);
     if(blocking_reply) replies.get(p);
     else if(!replies.try_get(p)) p=new();
@@ -92,7 +99,7 @@ interface axi_responder_if  (
       if(arvalid && arready) begin
         a=new(); a.address=araddr; a.id=arid; a.count=int'(arlen)+1;
         a.meta={arlock,arburst,arsize}; if(automatic_exclusive && arlock) reservation[arid]=a;
-        arq.push_back(a); requests.put(a);
+        arq.push_back(a); notify_request(a,ticket_mode);
       end
     end
   endtask
@@ -106,13 +113,14 @@ interface axi_responder_if  (
         if(wlast || a.data.size()==a.count) begin
           if(!wlast || a.data.size()!=a.count) a.code=2;
           if(automatic_exclusive) resolve_write(a);
-          void'(awq.pop_front()); bq.push_back(a); requests.put(a);
+          void'(awq.pop_front()); bq.push_back(a); notify_request(a,ticket_mode);
         end
       end
     end
   endtask
   task automatic drive_b();
     packet a,p;
+    if(ticket_mode) begin ordered_b(); return; end
     forever begin
       do @(negedge clk); while(!bq.size());
       a=bq.pop_front(); next_reply(p);
@@ -124,6 +132,7 @@ interface axi_responder_if  (
   endtask
   task automatic drive_r();
     packet a,p;
+    if(ticket_mode) begin ordered_r(); return; end
     forever begin
       do @(negedge clk); while(!arq.size());
       a=arq.pop_front();
@@ -167,6 +176,111 @@ interface axi_responder_if  (
       disable fork;
       idle();
       reset_epoch++;
+      due.delete();
+      issued.delete(); answers.delete();
+      if(flush_on_reset) discard_queued();
+    end
+  endtask
+  longint unsigned policy_cycle=0;
+
+  always @(posedge clk) policy_cycle++;
+
+  longint unsigned last_ticket=0;
+  task automatic notify_request(input packet q,input bit reactive=0);
+    packet snapshot;
+    last_ticket++;
+    q.ticket=last_ticket; q.epoch=reset_epoch;
+    q.needs_reply=reactive;
+    snapshot=new q;
+    if(reactive) issued[q.ticket]=snapshot;
+    requests.put(snapshot);
+  endtask
+  function automatic void discard_queued();
+    packet old;
+    while(requests.try_get(old)) begin end
+    while(replies.try_get(old)) begin end
+    while(read_replies.try_get(old)) begin end
+  endfunction
+
+  // Accept only the actual published handle from this interface and epoch.
+  function automatic bit reply_to(input packet request,response);
+    packet snapshot;
+    longint unsigned key;
+    if(request==null || response==null || rst_n!==1 || !ticket_mode) return 0;
+    key=request.ticket;
+    if(!request.needs_reply || request.epoch!=reset_epoch || !issued.exists(key) ||
+       issued[key]!=request || answers.exists(key)) return 0;
+    snapshot=new response;
+    answers[key]=snapshot;
+    issued.delete(key);
+    due[key]=policy_cycle+snapshot.delay_cycles;
+    return 1;
+  endfunction
+
+  function automatic bit eligible(input packet request);
+    return answers.exists(request.ticket) && due[request.ticket]<=policy_cycle;
+  endfunction
+  function automatic packet take_answer(input packet request);
+    packet result;
+    result=answers[request.ticket];
+    answers.delete(request.ticket);
+    due.delete(request.ticket);
+    return result;
+  endfunction
+
+  // Only the oldest burst per ID competes. Choose the next ready ID
+  // cyclically, retaining VALID and all payload fields until handshake.
+  function automatic int select_candidate(input bit write_side,input int cursor);
+    bit [15:0] seen;
+    int best,distance,rank_value;
+    packet q;
+    seen=0; best=-1; distance=16;
+    for(int j=0;j<(write_side?bq.size():arq.size());j++) begin
+      q=write_side?bq[j]:arq[j];
+      if(seen[q.id]) continue;
+      seen[q.id]=1;
+      rank_value=(q.id+16-cursor)%16;
+      if(rank_value<distance && eligible(q)) begin best=j; distance=rank_value; end
+    end
+    return best;
+  endfunction
+
+  task automatic ordered_b();
+    int choice,cursor;
+    packet q,r;
+    cursor=0;
+    forever begin
+      @(negedge clk); bvalid=0;
+      choice=select_candidate(1,cursor);
+      if(choice<0) continue;
+      q=bq[choice]; r=take_answer(q);
+      bid=q.id;
+      bresp=(r.code>=2)?r.code:(automatic_exclusive?q.code:r.code);
+      bvalid=1;
+      do @(posedge clk); while(bready!==1);
+      cursor=(q.id+1)%16; bq.delete(choice);
+    end
+  endtask
+
+  task automatic ordered_r();
+    int choice,cursor;
+    int unsigned beat[longint unsigned];
+    packet q,r;
+    cursor=0;
+    forever begin
+      @(negedge clk); rvalid=0; rlast=0;
+      choice=select_candidate(0,cursor);
+      if(choice<0) continue;
+      q=arq[choice]; r=answers[q.ticket];
+      if(!beat.exists(q.ticket)) beat[q.ticket]=0;
+      rid=q.id; rdata=r.word(beat[q.ticket]);
+      rresp=(automatic_exclusive && q.meta[5] && r.code==0)?1:r.code;
+      rlast=beat[q.ticket]+1==q.count; rvalid=1;
+      do @(posedge clk); while(rready!==1);
+      cursor=(q.id+1)%16;
+      if(rlast) begin
+        beat.delete(q.ticket); arq.delete(choice); void'(take_answer(q));
+      end else beat[q.ticket]++;
     end
   endtask
 endinterface

@@ -16,9 +16,9 @@ Declare peer as axi_vip_pkg::axi_responder. The enclosing test owns phase object
 
 ## Response policy
 
-Use axi_responder_pkg::packet for exchanges. The fields data, mask and side are 32-bit queues. Transfer ownership after posting. The default next_reply policy consumes a preloaded bus.replies entry or returns an empty zero-delay packet. Set blocking_reply only when a policy is ready to supply packets before their deadline. Missing data reads as zero. A reset cancels the in-flight task. Queue contents persist across reset so the testbench must remove stale policy entries before deassertion.
+Use axi_responder_pkg::packet for exchanges. The fields data, mask and side are 32-bit queues. Transfer ownership after posting. The default next_reply policy consumes a preloaded bus.replies entry or returns an empty zero-delay packet. Set blocking_reply only when a policy is ready to supply packets before their deadline. Missing data reads as zero. A reset cancels the in-flight task. Legacy queue contents persist by default. Set flush_on_reset to discard stale policy entries.
 
-Use read_replies for AR, replies for B. Within each direction responses follow acceptance order. Request meta packs LOCK, BURST, SIZE. Code 1 is EXOKAY. Disable automatic_exclusive for external reservation policy. Queue depth defaults to 16 per address channel.
+Use read_replies for AR, replies for B. In FIFO mode responses follow acceptance order within each direction. Request meta packs LOCK, BURST, SIZE. Code 1 is EXOKAY. Disable automatic_exclusive for external reservation policy. Queue depth defaults to 16 per address channel.
 
 ## Limits
 
@@ -54,3 +54,24 @@ See the [combined mode API](combinations.md). Runtime qualification is deferred.
 ## Queued wide AXI target with independent AW, W, AR, B and R channels
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+
+## Ticketed AXI responses
+
+In FIFO mode use peer.post_read for R and peer.post for B. Ticket mode accepts responses in arbitrary order. Separate cyclic arbiters select the oldest eligible burst per ID for each direction. Read bursts may interleave at beat boundaries. A stalled beat retains its payload. A delayed response holds up later requests of the same ID and direction. Delay counts reference cycles after posting. Set depth high enough to hold all dependent requests.
+
+Set bus.ticket_mode before starting serve. The default is FIFO. When ticket mode is enabled, respond once to each published packet whose needs_reply flag is set. Use the original handle delivered through peer.observed or bus.requests. Keep all published packets read-only. A missing reply waits until reset. A response submitted with post cannot resolve a ticket.
+
+~~~systemverilog
+// In a subscriber with access to peer and the observed request q
+axi_responder_pkg::packet r = new();
+r.data.push_back(32'h12);
+if (q.needs_reply && !peer.reply_to(q,r))
+  $warning("Stale or duplicate request");
+~~~
+
+reply_to returns zero for a foreign, duplicate, stale or unissued handle. It copies an accepted response before returning. Reset revokes outstanding tickets and their answers even when legacy queues persist. Direct interfaces provide the same reply_to function.
+
+### Reset and ownership
+
+Each observation is a packet snapshot with a monotonically increasing ticket and the current reset epoch. The UVM post method copies its argument. Configure flush_on_reset before service to discard pending requests and queued responses at an asserted reset during service. This includes any keyed policies, AXI read replies, UART mirror or USB endpoint queues present in this interface. Configuration tables and mapped storage remain separate. The default retains queued traffic. Direct users can call discard_queued while service is quiescent. Runtime qualification remains deferred.

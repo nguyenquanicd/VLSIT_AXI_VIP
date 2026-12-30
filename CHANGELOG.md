@@ -57,3 +57,10 @@ See [multi-step UVM operations](spec/services.md) for command fields and an exam
 The monitor checks burst size, length, wrap alignment and increment boundaries for the 32-bit interface. Invalid headers, unmatched R/B handshakes, unknown response codes and last-beat errors surface as malformed records. The four additional stall assertions cover AW, AR, R and B. Expiration retires only affected transactions. The monitor reserves late R streams through RLAST, one B per write, and unmatched AW/W positions in channel order. If an expected handshake never arrives, reset before reusing the affected ID or write channel.
 
 Runtime qualification remains deferred.
+
+
+## Ticketed AXI responses
+
+In FIFO mode use peer.post_read for R and peer.post for B. Ticket mode accepts responses in arbitrary order. Separate cyclic arbiters select the oldest eligible burst per ID for each direction. Read bursts may interleave at beat boundaries. A stalled beat retains its payload. A delayed response holds up later requests of the same ID and direction. Delay counts reference cycles after posting. Set depth high enough to hold all dependent requests.
+
+See [response policy and reset behavior](spec/responder.md).

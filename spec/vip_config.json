@@ -103,5 +103,7 @@
     "axi_exact_bytes_seq",
     "axi_chain_seq"
   ],
-  "monitor_extension": "ID-local response recovery"
+  "monitor_extension": "ID-local response recovery",
+  "responder_api": "reply_to",
+  "responder_policy": "Ticketed AXI responses"
 }
