@@ -1,0 +1,49 @@
+{
+  "id": "002",
+  "tag": "axi",
+  "protocol": "AXI4",
+  "scope": "AXI4 single beat, aligned 32-bit, ID 0, independent AW/W handshakes",
+  "deferred": "Bursts, outstanding requests, exclusive accesses",
+  "outputs": {
+    "awaddr": 32,
+    "awvalid": 1,
+    "awlen": 8,
+    "awsize": 3,
+    "awburst": 2,
+    "awid": 4,
+    "wvalid": 1,
+    "wdata": 32,
+    "wstrb": 4,
+    "wlast": 1,
+    "bready": 1,
+    "arvalid": 1,
+    "araddr": 32,
+    "arlen": 8,
+    "arsize": 3,
+    "arburst": 2,
+    "arid": 4,
+    "rready": 1
+  },
+  "inputs": {
+    "awready": 1,
+    "wready": 1,
+    "bvalid": 1,
+    "bresp": 2,
+    "bid": 4,
+    "arready": 1,
+    "rvalid": 1,
+    "rdata": 32,
+    "rresp": 2,
+    "rlast": 1,
+    "rid": 4
+  },
+  "request": {
+    "addr": 32,
+    "data": 32,
+    "write": 1
+  },
+  "qualification": "NOT_RUN",
+  "approved_gates": [],
+  "schema": "vlsit_preview/1",
+  "status": "UNQUALIFIED"
+}

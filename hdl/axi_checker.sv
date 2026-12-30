@@ -1,0 +1,39 @@
+module axi_checker(
+  input logic clk,
+  input logic rst_n,
+  input logic [31:0] awaddr,
+  input logic awvalid,
+  input logic [7:0] awlen,
+  input logic [2:0] awsize,
+  input logic [1:0] awburst,
+  input logic [3:0] awid,
+  input logic wvalid,
+  input logic [31:0] wdata,
+  input logic [3:0] wstrb,
+  input logic wlast,
+  input logic bready,
+  input logic arvalid,
+  input logic [31:0] araddr,
+  input logic [7:0] arlen,
+  input logic [2:0] arsize,
+  input logic [1:0] arburst,
+  input logic [3:0] arid,
+  input logic rready,
+  input logic awready,
+  input logic wready,
+  input logic bvalid,
+  input logic [1:0] bresp,
+  input logic [3:0] bid,
+  input logic arready,
+  input logic rvalid,
+  input logic [31:0] rdata,
+  input logic [1:0] rresp,
+  input logic rlast,
+  input logic [3:0] rid
+);
+  timeunit 1ns; timeprecision 1ps;
+  a_axi_001: assert property (@(posedge clk) disable iff (rst_n!==1'b1)
+    wvalid && !wready |=> wvalid && $stable({wdata,wstrb,wlast})) else $error(axi_chk_pkg::CHECK_ID);
+  c_axi_activity: cover property (@(posedge clk) disable iff (rst_n!==1'b1)
+    (awvalid && awready) || (wvalid && wready) || (bvalid && bready) || (arvalid && arready) || (rvalid && rready));
+endmodule
