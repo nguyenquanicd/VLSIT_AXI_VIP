@@ -6,7 +6,7 @@ Call burst_window(wr, addresses, lengths, payload, codes) on the host. Supply le
 
 ## Integration limits
 
-Window size 1–16, aligned 32-bit beats, no 4 KiB crossing. Snoop channel transport is separate from AXI4. Cache-state policy belongs to the integration.
+32-bit address/data bus. Partial reads can touch adjacent bytes. Reserve windows for normal memory. The local line policy does not coordinate other caches.
 
 Use the updated sim/axi_vip.f from the repository root with UVM compiled first. Additional standalone interfaces and modules require explicit instantiation. The default UVM agent does not automatically enable them. Run standalone tasks only while their pins have no other active driver. Provide external reset and timeout handling.
 
@@ -20,3 +20,8 @@ Use the updated sim/axi_vip.f from the repository root with UVM compiled first. 
 ## Reference and evidence
 
 Design reference — Arm IHI 0022H, A3, A7 and ACE channels. Development source only. Simulation, conformance, coverage, mutation and independent RTL qualification are NOT_RUN. Never substitute these stimulus utilities for a separately sourced RTL DUT.
+
+
+## Unaligned byte windows and a stateful snoop responder
+
+See the [profile API and configuration](profiles.md). Runtime qualification is deferred.

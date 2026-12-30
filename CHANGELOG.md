@@ -15,3 +15,8 @@ Queued AXI4 target with concurrent read/write, per-ID response routing, narrow a
 ## Unreleased extended profile
 
 Outstanding multi-beat INCR, reservation tracking and separate snoop service. See [integration notes](spec/extensions.md).
+
+
+## Unaligned byte windows and a stateful snoop responder
+
+See the [profile API and configuration](spec/profiles.md). Runtime qualification is deferred.

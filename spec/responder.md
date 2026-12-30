@@ -22,7 +22,7 @@ Use read_replies for AR, replies for B. Within each direction responses follow a
 
 ## Limits
 
-Window size 1–16, aligned 32-bit beats, no 4 KiB crossing. Snoop channel transport is separate from AXI4. Cache-state policy belongs to the integration. See [extension API](extensions.md) for details. No qualification results.
+32-bit address/data bus. Partial reads can touch adjacent bytes. Reserve windows for normal memory. The local line policy does not coordinate other caches. See [extension API](extensions.md) for details. No qualification results.
 
 ## Companion API
 
@@ -34,3 +34,8 @@ Use standalone interface tasks only with the corresponding driver quiescent, res
 ## Extended profile
 
 [Outstanding multi-beat INCR, reservation tracking and separate snoop service](extensions.md). The extended profile documents optional modes beyond the baseline above. Verification is deferred.
+
+
+## Unaligned byte windows and a stateful snoop responder
+
+See the [profile API and configuration](profiles.md). Runtime qualification is deferred.

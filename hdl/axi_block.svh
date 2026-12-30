@@ -169,3 +169,60 @@ task automatic burst_window(input bit wr,input bit [31:0] addresses[$],
     end
   join
 endtask
+
+
+// Segment an arbitrary unaligned byte interval and reuse IDs only after draining a window.
+task automatic byte_window(input bit wr,input logic [31:0] start_addr,
+  inout logic [7:0] bytes[$],output logic [1:0] codes[$]);
+  longint unsigned cursor,limit;
+  int offset,n,beat_count;
+  bit [31:0] addresses[$];
+  logic [31:0] payload[$];
+  int unsigned lengths[$];
+  logic [1:0] rc[$];
+  logic [31:0] masks[$];
+  logic [31:0] word_value;
+  logic [3:0] lane_mask;
+  codes.delete(); cursor=start_addr; limit=cursor+bytes.size(); offset=0;
+  if(limit>64'h100000000) $fatal(1,"Address overflow");
+  while(cursor<limit) begin
+    // At most two partial beats surround the aligned interior.
+    if(cursor%4 || limit-cursor<4) begin
+      n=4-cursor%4;
+      if(limit-cursor<n) n=limit-cursor;
+      lane_mask=0; word_value=0;
+      for(int j=0;j<n;j++) begin
+        lane_mask[cursor%4+j]=1;
+        word_value[8*(cursor%4+j)+:8]=bytes[offset+j];
+      end
+      payload.delete(); payload.push_back(word_value);
+      masks.delete(); masks.push_back(lane_mask);
+      begin
+        logic [31:0] responses[$];
+        int unsigned status;
+        tick();
+        transfer_block(0,cursor[31:0],wr,0,2,1,0,0,0,0,payload,masks,responses,status);
+        if(status && !responses.size()) $fatal(1,"Partial AXI access rejected");
+        codes.push_back(responses[0][1:0]);
+      end
+      if(!wr) for(int j=0;j<n;j++) bytes[offset+j]=payload[0][8*(cursor%4+j)+:8];
+      cursor+=n; offset+=n;
+    end else begin
+      addresses.delete(); lengths.delete(); payload.delete();
+      while(addresses.size()<16 && limit-cursor>=4) begin
+        beat_count=(4096-cursor%4096)/4;
+        if(beat_count>256) beat_count=256;
+        if((limit-cursor)/4<beat_count) beat_count=(limit-cursor)/4;
+        addresses.push_back(cursor); lengths.push_back(beat_count);
+        if(wr) repeat(beat_count) begin
+          for(int j=0;j<4;j++) word_value[8*j+:8]=bytes[offset++];
+          payload.push_back(word_value);
+        end
+        cursor+=4*beat_count;
+      end
+      burst_window(wr,addresses,lengths,payload,rc);
+      foreach(rc[i]) codes.push_back(rc[i]);
+      if(!wr) foreach(payload[i]) for(int j=0;j<4;j++) bytes[offset++]=payload[i][8*j+:8];
+    end
+  end
+endtask
