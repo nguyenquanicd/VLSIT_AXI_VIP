@@ -53,3 +53,7 @@ See the [combined mode API](combinations.md). Runtime qualification is deferred.
 ## Queued wide AXI target with independent AW, W, AR, B and R channels
 
 See the [peer and monitor API](peer_modes.md). Runtime qualification is deferred.
+
+## UVM register layer
+
+See [wide register access](registers.md) for map geometry, byte enables and error handling.

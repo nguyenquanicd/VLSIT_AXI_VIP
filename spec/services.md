@@ -32,3 +32,7 @@ Runtime qualification remains deferred.
 ## Wide AXI dependency scheduling
 
 See [ordered windows](ordering.md) for overlapping accesses with different IDs.
+
+## UVM register layer
+
+See [wide register access](registers.md) for map geometry, byte enables and error handling.

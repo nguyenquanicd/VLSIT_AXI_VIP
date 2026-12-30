@@ -308,3 +308,87 @@ class axi_wide_target #(int AW=40,DW=128,IW=8) extends uvm_component;
     join
   endtask
 endclass
+
+// Register-map bytes occupy the low bits of rw.data and rw.byte_en.
+// Translate them to physical bus lanes before giving ownership to the driver.
+class axi_wide_reg_adapter #(int AW=40,DW=128,IW=8,MAP_BYTES=(DW>64?8:DW/8)) extends uvm_reg_adapter;
+  typedef axi_wide_reg_adapter #(AW,DW,IW,MAP_BYTES) self_t;
+  typedef axi_wide_item #(AW,DW,IW) item_t;
+  `uvm_object_param_utils(self_t)
+  localparam int B=DW/8,SIZE=$clog2(MAP_BYTES);
+  int unsigned budget=200000;
+  bit [IW-1:0] id;
+  item_t::attributes_t attributes='0;
+  function new(string name="axi_wide_reg_adapter");
+    super.new(name);
+    supports_byte_enable=1; provides_responses=0;
+    if(MAP_BYTES<1 || MAP_BYTES>B || (MAP_BYTES&(MAP_BYTES-1)) ||
+       MAP_BYTES*8>$bits(uvm_reg_data_t) || AW<SIZE)
+      `uvm_fatal("RAL_WIDTH","Invalid register map width")
+  endfunction
+
+  virtual function uvm_sequence_item reg2bus(const ref uvm_reg_bus_op rw);
+    item_t q;
+    item_t::operation_t op;
+    int lane;
+    bit wr;
+    logic [DW-1:0] value;
+    logic [B-1:0] mask;
+    if((rw.addr>>AW)!=0 || rw.addr%MAP_BYTES || rw.n_bits>MAP_BYTES*8 || !budget) begin
+      `uvm_fatal("RAL_MAP","Check map alignment, address range, data width and cycle budget")
+      return null;
+    end
+    q=item_t::type_id::create("reg_access"); q.budget=budget;
+    lane=rw.addr%B; wr=rw.kind inside {UVM_WRITE,UVM_BURST_WRITE}; mask='0; value='0;
+    for(int i=0;i<MAP_BYTES;i++) begin
+      mask[lane+i]=!wr || rw.byte_en[i];
+      if(wr && mask[lane+i]) value[8*(lane+i)+:8]=rw.data[8*i+:8];
+    end
+    if(!mask) begin
+      `uvm_fatal("RAL_MASK","No enabled lane in register write")
+      return null;
+    end
+    if(attributes.exclusive) begin
+      `uvm_fatal("AXI_RAL","Exclusive operations require the reservation sequence")
+      return null;
+    end
+    op.address=rw.addr; op.write_en=wr; op.id=id; op.kind=1; op.size=SIZE;
+    op.beats.push_back(value);
+    if(wr) op.strobes.push_back(mask);
+    q.operations.push_back(op); q.attributes.push_back(attributes);
+    return q;
+  endfunction
+
+  virtual function void bus2reg(uvm_sequence_item bus_item,ref uvm_reg_bus_op rw);
+    item_t q;
+    item_t::operation_t op;
+    bit wr,ok;
+    int lane;
+    logic [DW-1:0] value;
+    logic [B-1:0] mask;
+    rw.status=UVM_NOT_OK; rw.data='0; rw.byte_en='0;
+    if(!$cast(q,bus_item) || q==null) begin
+      `uvm_error("RAL_ITEM","Unexpected register bus transaction")
+      return;
+    end
+    mask='0; value='0; ok=0;
+    if(q.operations.size()!=1) return;
+    op=q.operations[0];
+    if(op.beats.size()!=1 || op.size!=SIZE || op.kind!=1 ||
+       (op.write_en && op.strobes.size()!=1)) return;
+    rw.addr=op.address; wr=op.write_en; value=op.beats[0];
+    if(wr) mask=op.strobes[0];
+    ok=op.responses.size()==1 && op.responses[0]===2'b00;
+    if(rw.addr%MAP_BYTES) return;
+    lane=rw.addr%B; rw.n_bits=8*MAP_BYTES; rw.kind=wr?UVM_WRITE:UVM_READ;
+    if(q.status!=0 || !ok || (wr && $isunknown(mask))) return;
+    rw.status=UVM_IS_OK;
+    for(int i=0;i<MAP_BYTES;i++) begin
+      rw.byte_en[i]=!wr || mask[lane+i];
+      if(rw.byte_en[i]) begin
+        rw.data[8*i+:8]=value[8*(lane+i)+:8];
+        if($isunknown(value[8*(lane+i)+:8])) rw.status=UVM_HAS_X;
+      end
+    end
+  endfunction
+endclass

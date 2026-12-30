@@ -60,3 +60,7 @@ See [ordered windows](ordering.md) for overlapping accesses with different IDs.
 ## Wide exclusive transfers
 
 See [reservation tracking, masked updates and retry outcomes](exclusive.md).
+
+## UVM register layer
+
+See [wide register access](registers.md) for map geometry, byte enables and error handling.
