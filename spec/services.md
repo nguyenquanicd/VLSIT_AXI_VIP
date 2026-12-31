@@ -48,3 +48,7 @@ See [response scheduling](response_timing.md) for optional QoS arbitration, per-
 ## Parameterized pin checks
 
 Added 11 optional [pin assertions and trigger covers](wide_checks.md) for axi_wide_if. Runtime verification is deferred.
+
+## Optional wide storage policy
+
+The [sparse AXI responder](sparse_target.md) supplies replies, enforces region permissions and manages exclusive writes when sparse_mode is enabled. External reply handling remains the default.

@@ -90,3 +90,7 @@ See [reservation tracking, masked updates and retry outcomes](exclusive.md).
 ## Wide response timing
 
 See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.
+
+## Optional wide storage policy
+
+The [sparse AXI responder](sparse_target.md) supplies replies, enforces region permissions and manages exclusive writes when sparse_mode is enabled. External reply handling remains the default.

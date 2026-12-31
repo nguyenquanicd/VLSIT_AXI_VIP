@@ -47,3 +47,7 @@ This optional policy is stimulus. Runtime qualification with independent RTL is 
 ## Optional wide AXI sidebands
 
 See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
+
+## Optional wide storage policy
+
+The [sparse AXI responder](sparse_target.md) supplies replies, enforces region permissions and manages exclusive writes when sparse_mode is enabled. External reply handling remains the default.

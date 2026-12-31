@@ -488,21 +488,27 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
            rd.op.size==wr.op.size && rd.op.beats.size()==wr.op.beats.size() &&
            rd.prot===wr.prot && rd.cache===wr.cache && rd.region===wr.region;
   endfunction
+  function automatic bit [AW-1:0] beat_word(input operation_t op,input int j);
+    int width,span,offset,aligned;
+    bit [AW-1:0] base;
+    width=1<<op.size; span=width*op.beats.size();
+    aligned=op.address[11:0]-op.address[11:0]%width;
+    offset=aligned;
+    if(op.kind==1) offset+=j*width;
+    if(op.kind==2) offset=aligned-aligned%span+(aligned+j*width)%span;
+    base=op.address; base[11:0]=offset-offset%B;
+    return base;
+  endfunction
+
   // Only strobed bytes can invalidate a monitor. Carry the page base at
   // full address width, even for a 64-bit address at the end of memory.
   function automatic bit touches(input operation_t wr,rd);
     extent_t area,written;
-    int width,span,aligned,offset;
     bit [AW-1:0] word_base,byte_address;
     area=extent(rd); written=extent(wr);
     if(area.high<written.low || written.high<area.low) return 0;
-    width=1<<wr.size; span=width*wr.beats.size();
-    aligned=wr.address[11:0]-wr.address[11:0]%width;
     foreach(wr.beats[j]) begin
-      offset=aligned;
-      if(wr.kind==1) offset+=j*width;
-      if(wr.kind==2) offset=aligned-aligned%span+(aligned+j*width)%span;
-      word_base=wr.address; word_base[11:0]=offset-offset%B;
+      word_base=beat_word(wr,j);
       for(int lane=0;lane<B;lane++) if(wr.strobes[j][lane]) begin
         byte_address=word_base+lane;
         if(byte_address>=area.low && byte_address<=area.high) return 1;
@@ -530,7 +536,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     q.exclusive=wr?awlock:arlock;
     q.malformed=wr?$isunknown({awaddr,awid,awsize,awlen,awburst}):
                    $isunknown({araddr,arid,arsize,arlen,arburst});
-    repeat(q.malformed?1:1+int'(wr?awlen:arlen)) q.op.beats.push_back('x);
+    repeat($isunknown(wr?awlen:arlen)?1:1+int'(wr?awlen:arlen)) q.op.beats.push_back('x);
     q.malformed|=!legal_operation(q.op) || $isunknown(wr?awlock:arlock) ||
                  (q.exclusive && !legal_exclusive(q.op));
     return q;
@@ -540,6 +546,82 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     buser=0; ruser=0;
     bresp=0; rresp=0; bid=0; rid=0; rdata=0;
   endtask
+  // Optional responder storage. The external mailbox policy remains the default.
+  typedef bit [AW-1:0] sparse_addr_t;
+  typedef struct {
+    sparse_addr_t low,high;
+    bit readable,writable;
+    int unsigned latency,gap;
+  } sparse_region_t;
+  sparse_region_t sparse_regions[$];
+  logic [7:0] sparse_bytes[sparse_addr_t];
+  logic [7:0] sparse_fill='0;
+  logic [(BUW>0?BUW:1)-1:0] sparse_buser='0;
+  logic [(RUW>0?RUW:1)-1:0] sparse_ruser='0;
+  bit sparse_mode=0,sparse_clear_on_reset=0;
+  longint unsigned sparse_committed=0,sparse_failed_exclusive=0,sparse_errors=0;
+
+  function automatic void add_sparse_region(input sparse_addr_t low,high,
+      input bit readable,writable,input int unsigned latency=0,gap=0);
+    sparse_region_t region;
+    if(target_running || low>high) $fatal(1,"Invalid or late AXI sparse region");
+    foreach(sparse_regions[i])
+      if(low<=sparse_regions[i].high && high>=sparse_regions[i].low)
+        $fatal(1,"Overlapping AXI sparse regions");
+    region='{low,high,readable,writable,latency,gap};
+    sparse_regions.push_back(region);
+  endfunction
+
+  function automatic logic [1:0] sparse_decode(input request_t q,output sparse_region_t region);
+    extent_t area;
+    region='{default:0};
+    if(q.malformed) return 2'b10;
+    area=extent(q.op);
+    if(!sparse_regions.size()) return 2'b00;
+    foreach(sparse_regions[i]) begin
+      if(area.low<sparse_regions[i].low || area.high>sparse_regions[i].high) continue;
+      region=sparse_regions[i];
+      if(q.op.write_en ? !region.writable : !region.readable) return 2'b10;
+      return 2'b00;
+    end
+    return 2'b11;
+  endfunction
+
+  task automatic sparse_respond(input request_t q,input sparse_region_t region,
+                                input logic [1:0] code);
+    reply_t r;
+    sparse_addr_t base,addr;
+    logic [DW-1:0] word_value;
+    logic [B-1:0] lanes;
+    r.ticket=q.ticket; r.delay_cycles=region.latency;
+    if(code[1]) sparse_errors++;
+    if(q.op.write_en) begin
+      r.codes.push_back(code); r.b_user=sparse_buser;
+      if(!code[1] && q.write_permitted) begin
+        foreach(q.op.beats[j]) begin
+          base=beat_word(q.op,j);
+          for(int k=0;k<B;k++) if(q.op.strobes[j][k]) begin
+            addr=base+k;
+            sparse_bytes[addr]=q.op.beats[j][8*k+:8];
+          end
+        end
+        sparse_committed++;
+      end else if(!code[1] && q.exclusive) sparse_failed_exclusive++;
+    end else foreach(q.op.beats[j]) begin
+      word_value='0;
+      if(!code[1]) begin
+        base=beat_word(q.op,j); lanes=operation_lanes(q.op,j);
+        for(int k=0;k<B;k++) if(lanes[k]) begin
+          addr=base+k;
+          word_value[8*k+:8]=sparse_bytes.exists(addr)?sparse_bytes[addr]:sparse_fill;
+        end
+      end
+      r.codes.push_back(code); r.data.push_back(word_value); r.r_user.push_back(sparse_ruser);
+      if(j+1<q.op.beats.size()) r.r_gaps.push_back(region.gap);
+    end
+    pending.put(r);
+  endtask
+
   task automatic target_epoch();
     typedef longint unsigned tag_t;
     typedef tag_t fifo_t[$];
@@ -547,7 +629,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     request_t transactions[tag_t],q;
     request_t reservations[source_id_t];
     bit armed[source_id_t];
-    bit manage;
+    bit manage,local_store;
+    logic [1:0] local_code;
+    sparse_region_t local_region;
     source_id_t invalidate_ids[$];
     reply_t replies[tag_t],response;
     write_beat_t w_fifo[$],beat_in;
@@ -558,7 +642,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     tag_t active_b,active_r,hold_read,t;
     int nr,nw;
     bit take_aw,take_ar,take_w,take_b,take_r;
-    nr=0; nw=0; manage=automatic_exclusive;
+    nr=0; nw=0; local_store=sparse_mode; manage=automatic_exclusive || local_store;
     forever begin
       @(negedge clk);
       awready=!stall_aw && nw<max_outstanding;
@@ -650,12 +734,18 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
         end
         transactions[t]=q; progress[t]=0;
         if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
-        order_r[q.op.id].push_back(t); posted[t]=1; captured.put(q); nr++;
+        order_r[q.op.id].push_back(t); posted[t]=1; nr++;
+        if(local_store) begin
+          local_code=sparse_decode(q,local_region);
+          sparse_respond(q,local_region,local_code);
+        end else captured.put(q);
       end
       if(take_w) w_fifo.push_back({wdata,wstrb,wlast,wuser});
       while(aw_fifo.size() && w_fifo.size()) begin
         int k;
         t=aw_fifo[0]; k=progress[t]; beat_in=w_fifo.pop_front();
+        if(local_store && ($isunknown({beat_in.last,beat_in.mask}) ||
+            !selected_bytes_known(beat_in.data,beat_in.mask))) transactions[t].malformed=1;
         if(WUW) transactions[t].op.w_user.push_back(beat_in.user_bits);
         transactions[t].op.beats[k]=beat_in.data;
         transactions[t].op.strobes.push_back(beat_in.mask);
@@ -673,6 +763,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                                 same_reservation(reservations[q.op.id],q);
               reservations.delete(q.op.id); armed.delete(q.op.id);
             end
+            if(local_store) begin
+              local_code=sparse_decode(q,local_region);
+              if(local_code[1]) q.write_permitted=0;
+            end
             if(q.write_permitted) begin
               invalidate_ids.delete();
               foreach(reservations[id]) begin
@@ -683,7 +777,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               end
             end
           end
-          transactions[t]=q; posted[t]=1; captured.put(q);
+          transactions[t]=q; posted[t]=1;
+          if(local_store) sparse_respond(q,local_region,local_code);
+          else captured.put(q);
         end
       end
       // Keep response pins stable through the sampling edge.
@@ -696,7 +792,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     if(target_running) $fatal(1,"Target already started");
     target_running=1;
     forever begin
-      target_idle(); wait(rst_n===1);
+      target_idle();
+      if(sparse_mode && sparse_clear_on_reset && rst_n!==1) sparse_bytes.delete();
+      wait(rst_n===1);
       fork begin
         fork
           target_epoch();
