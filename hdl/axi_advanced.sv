@@ -708,4 +708,65 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       while(pending.try_get(r)) discarded_replies++;
     end
   endtask
+
+  // Opt-in checks use the actual instance widths.
+  bit strict_pins=0;
+  function automatic bit selected_bytes_known(input logic [DW-1:0] value,
+                                               input logic [DW/8-1:0] lanes);
+    for(int k=0;k<DW/8;k++)
+      if(lanes[k] && $isunknown(value[k*8+:8])) return 0;
+    return 1;
+  endfunction
+  a_wide_control: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1'b1) |-> (!$isunknown({awvalid,awready,wvalid,wready,bvalid,bready,arvalid,arready,rvalid,rready})));
+  c_wide_control: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1'b1));
+  a_wide_aw_payload: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid) |-> (!$isunknown({awaddr,awid,awlen,awsize,awburst,awcache,awqos,awregion,awprot,awlock,(AWUW>0 ? awuser : 1'b0)}) &&
+      awsize<=$clog2(B) && awburst!=3 &&
+      (awburst!=0 || awlen<16) &&
+      (awburst!=2 || ((awlen inside {1,3,7,15}) &&
+        (awaddr & ((AW'(1)<<awsize)-1'b1))==0))));
+  c_wide_aw_payload: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid));
+  a_wide_aw_hold: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid && !awready) |=> (awvalid && $stable({awaddr,awid,awlen,awsize,awburst,awcache,awqos,awregion,awprot,awlock,(AWUW>0 ? awuser : 1'b0)})));
+  c_wide_aw_hold: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid && !awready));
+  a_wide_ar_payload: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid) |-> (!$isunknown({araddr,arid,arlen,arsize,arburst,arcache,arqos,arregion,arprot,arlock,(ARUW>0 ? aruser : 1'b0)}) &&
+      arsize<=$clog2(B) && arburst!=3 &&
+      (arburst!=0 || arlen<16) &&
+      (arburst!=2 || ((arlen inside {1,3,7,15}) &&
+        (araddr & ((AW'(1)<<arsize)-1'b1))==0))));
+  c_wide_ar_payload: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid));
+  a_wide_ar_hold: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid && !arready) |=> (arvalid && $stable({araddr,arid,arlen,arsize,arburst,arcache,arqos,arregion,arprot,arlock,(ARUW>0 ? aruser : 1'b0)})));
+  c_wide_ar_hold: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid && !arready));
+  a_wide_b_payload: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid) |-> (!$isunknown({bid,bresp,(BUW>0 ? buser : 1'b0)})));
+  c_wide_b_payload: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid));
+  a_wide_b_hold: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid && !bready) |=> (bvalid && $stable({bid,bresp,(BUW>0 ? buser : 1'b0)})));
+  c_wide_b_hold: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid && !bready));
+  a_wide_r_payload: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid) |-> (!$isunknown({rid,rresp,rlast,(RUW>0 ? ruser : 1'b0)})));
+  c_wide_r_payload: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid));
+  a_wide_r_hold: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid && !rready) |=> (rvalid && $stable({rdata,rid,rresp,rlast,(RUW>0 ? ruser : 1'b0)})));
+  c_wide_r_hold: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid && !rready));
+  a_wide_w_payload: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid) |-> (!$isunknown({wstrb,wlast,(WUW>0 ? wuser : 1'b0)}) && selected_bytes_known(wdata,wstrb)));
+  c_wide_w_payload: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid));
+  a_wide_w_hold: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid && !wready) |=> (wvalid && $stable({wdata,wstrb,wlast,(WUW>0 ? wuser : 1'b0)})));
+  c_wide_w_hold: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid && !wready));
 endinterface

@@ -103,3 +103,7 @@ See [response scheduling](spec/response_timing.md) for optional QoS arbitration,
 ## Base pin checks
 
 See the [property inventory](spec/pin_checks.md) for strict_pins configuration, signal assumptions and runtime status.
+
+## Parameterized pin checks
+
+Added 11 optional [pin assertions and trigger covers](spec/wide_checks.md) for axi_wide_if. Runtime verification is deferred.
