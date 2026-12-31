@@ -147,6 +147,34 @@ package axi_bus_types_pkg;
       logic [(ARUW>0?ARUW:1)-1:0] ar_user='0;
       logic [(RUW>0?RUW:1)-1:0] r_user[$];
     } operation_t;
+    static function logic [B-1:0] operation_lanes(const ref operation_t op,input int j);
+      int bytes,offset,aligned,span,start_lane;
+      logic [B-1:0] lanes;
+      bytes=1<<op.size; offset=op.address[11:0]; aligned=offset-offset%bytes;
+      span=bytes*op.beats.size();
+      if(op.kind==1 && j) offset=aligned+j*bytes;
+      if(op.kind==2) offset=aligned-aligned%span+(aligned+j*bytes)%span;
+      start_lane=offset%B; lanes='0;
+      for(int k=start_lane;k<start_lane+bytes-offset%bytes;k++) lanes[k]=1;
+      return lanes;
+    endfunction
+    static function bit legal_operation(const ref operation_t op);
+      int n,bytes,first,span;
+      logic [B-1:0] mask;
+      n=op.beats.size(); bytes=1<<op.size;
+      if(!n || n>256 || op.kind==3 || bytes>B ||
+         (op.strobes.size() && op.strobes.size()!=n)) return 0;
+      if(op.w_user.size() && (!op.write_en || !WUW || op.w_user.size()!=n)) return 0;
+      if(!op.kind && n>16) return 0;
+      if(op.kind==2 && (!(n inside {2,4,8,16}) || op.address%bytes)) return 0;
+      first=op.address[11:0]; span=(op.kind==0?1:n)*bytes;
+      if(op.kind==1 && first-first%bytes+span>4096) return 0;
+      if(op.write_en) foreach(op.beats[j]) begin
+        mask=operation_lanes(op,j);
+        if(op.strobes.size() && (op.strobes[j]&~mask)!==0) return 0;
+      end
+      return 1;
+    endfunction
     typedef struct {
       longint unsigned ticket;
       operation_t op;
@@ -270,32 +298,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
 
   typedef types_t::operation_t operation_t;
   function automatic bit legal_operation(input operation_t op);
-    int n,bytes,first,span;
-    logic [B-1:0] mask;
-    n=op.beats.size(); bytes=1<<op.size;
-    if(!n || n>256 || op.kind==3 || bytes>B ||
-       (op.strobes.size() && op.strobes.size()!=n)) return 0;
-    if(op.w_user.size() && (!op.write_en || !WUW || op.w_user.size()!=n)) return 0;
-    if(!op.kind && n>16) return 0;
-    if(op.kind==2 && (!(n inside {2,4,8,16}) || op.address%bytes)) return 0;
-    first=op.address[11:0]; span=(op.kind==0?1:n)*bytes;
-    if(op.kind==1 && first-first%bytes+span>4096) return 0;
-    if(op.write_en) foreach(op.beats[j]) begin
-      mask=operation_lanes(op,j);
-      if(op.strobes.size() && (op.strobes[j]&~mask)!==0) return 0;
-    end
-    return 1;
+    return types_t::legal_operation(op);
   endfunction
   function automatic logic [B-1:0] operation_lanes(input operation_t op,input int j);
-    int bytes,offset,aligned,span,start_lane;
-    logic [B-1:0] lanes;
-    bytes=1<<op.size; offset=op.address[11:0]; aligned=offset-offset%bytes;
-    span=bytes*op.beats.size();
-    if(op.kind==1 && j) offset=aligned+j*bytes;
-    if(op.kind==2) offset=aligned-aligned%span+(aligned+j*bytes)%span;
-    start_lane=offset%B; lanes='0;
-    for(int k=start_lane;k<start_lane+bytes-offset%bytes;k++) lanes[k]=1;
-    return lanes;
+    return types_t::operation_lanes(op,j);
   endfunction
   // Each accepted address owns one response queue entry. W follows AW order.
   typedef types_t::attributes_t attributes_t;

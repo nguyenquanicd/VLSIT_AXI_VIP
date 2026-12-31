@@ -72,3 +72,7 @@ See [passive register prediction](prediction.md) for wide monitor connections, b
 ## Optional wide AXI sidebands
 
 See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
+
+## Explicit byte bursts
+
+See [Pack and unpack masked AXI byte payloads for explicit burst types](explicit_bursts.md). Runtime qualification remains NOT_RUN.

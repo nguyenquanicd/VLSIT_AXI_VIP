@@ -36,3 +36,7 @@ See [USER channels](user_channels.md) for independent widths, beat queues, exclu
 ## Wide response timing
 
 See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.
+
+## Explicit byte bursts
+
+See [Pack and unpack masked AXI byte payloads for explicit burst types](explicit_bursts.md). Runtime qualification remains NOT_RUN.

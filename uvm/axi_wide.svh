@@ -49,6 +49,66 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     end
     return 1;
   endfunction
+  // One explicit burst. Byte arrays follow bus transfer order, skipping
+  // lanes outside the requested geometry, including unaligned first beats.
+  function bit append_burst(input bit wr,input bit [AW-1:0] address,
+      input bit [IW-1:0] id,input int unsigned kind,size,count,
+      input logic [7:0] bytes[$],input bit enabled[$],input attributes_t attr='0,
+      input logic [(AWUW>0?AWUW:1)-1:0] aw_user='0,
+      input logic [(ARUW>0?ARUW:1)-1:0] ar_user='0,
+      input logic [(WUW>0?WUW:1)-1:0] w_user[$]={});
+    operation_t op;
+    int unsigned cursor,span;
+    if(kind>2 || size>7 || !count || count>256 ||
+       (attributes.size() && attributes.size()!=operations.size())) return 0;
+    if(!wr && (bytes.size() || enabled.size())) return 0;
+    if(enabled.size() && enabled.size()!=bytes.size()) return 0;
+    if((!wr || !AWUW) && aw_user!=='0) return 0;
+    if((wr || !ARUW) && ar_user!=='0) return 0;
+    span=count<<size;
+    if(attr.exclusive && (!(count inside {1,2,4,8,16}) || span>128 || address%span)) return 0;
+    op.write_en=wr; op.address=address; op.id=id; op.kind=kind; op.size=size;
+    op.aw_user=aw_user; op.ar_user=ar_user; op.w_user=w_user;
+    repeat(count) op.beats.push_back('0);
+    if(!types_t::legal_operation(op)) return 0;
+    cursor=0;
+    if(wr) foreach(op.beats[j]) begin
+      logic [DW/8-1:0] mask;
+      mask=types_t::operation_lanes(op,j);
+      for(int k=0;k<DW/8;k++) if(mask[k]) begin
+        if(cursor>=bytes.size()) return 0;
+        if(enabled.size() && !enabled[cursor]) mask[k]=0;
+        else op.beats[j][8*k+:8]=bytes[cursor];
+        cursor++;
+      end
+      op.strobes.push_back(mask);
+    end
+    if(cursor!=bytes.size()) return 0;
+    if(!attributes.size()) repeat(operations.size()) attributes.push_back('0);
+    operations.push_back(op); attributes.push_back(attr);
+    return 1;
+  endfunction
+
+  // Return per-byte RRESP even if another operation failed in this window.
+  function bit unpack_burst(input int unsigned index,output logic [7:0] bytes[$],
+      output logic [1:0] codes[$]);
+    operation_t op;
+    bytes.delete(); codes.delete();
+    if(!(status inside {0,2}) || index>=operations.size()) return 0;
+    op=operations[index];
+    if(op.write_en || !types_t::legal_operation(op) ||
+       op.responses.size()!=op.beats.size()) return 0;
+    foreach(op.beats[j]) begin
+      logic [DW/8-1:0] mask;
+      mask=types_t::operation_lanes(op,j);
+      for(int k=0;k<DW/8;k++) if(mask[k]) begin
+        bytes.push_back(op.beats[j][8*k+:8]);
+        codes.push_back(op.responses[j]);
+      end
+    end
+    return 1;
+  endfunction
+
   function bit read_bytes(input int unsigned first,count,output logic [7:0] bytes[$]);
     bytes.delete();
     if(status || !count || first>=operations.size() || count>operations.size()-first) return 0;

@@ -104,3 +104,7 @@ Added 11 optional [pin assertions and trigger covers](spec/wide_checks.md) for a
 ## Optional wide storage policy
 
 The [sparse AXI responder](spec/sparse_target.md) supplies replies, enforces region permissions and manages exclusive writes when sparse_mode is enabled. External reply handling remains the default.
+
+## Explicit byte bursts
+
+See [Pack and unpack masked AXI byte payloads for explicit burst types](spec/explicit_bursts.md). Runtime qualification remains NOT_RUN.
