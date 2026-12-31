@@ -27,3 +27,7 @@ Runtime qualification remains NOT_RUN.
 ## Explicit operation ordering
 
 See [Order AXI wide operations by explicit response dependencies](explicit_dependencies.md). Runtime qualification remains NOT_RUN.
+
+## Success-dependent AXI operations
+
+See [Skip AXI operations when required successful responses are missing](success_dependencies.md). Runtime qualification remains NOT_RUN.

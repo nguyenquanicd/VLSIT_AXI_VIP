@@ -334,22 +334,32 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   bit rready_pattern[$],bready_pattern[$];
   typedef types_t::launch_timing_t launch_timing_t;
   typedef types_t::dependency_t dependency_t;
+  int unsigned skipped_operations[$];
+
+  function automatic bit dependency_failed(const ref int required_indices[$],
+      const ref bit failed[]);
+    foreach(required_indices[k]) if(failed[required_indices[k]]) return 1;
+    return 0;
+  endfunction
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
-                              output int status,input dependency_t dependencies[$]={});
+                              output int status,input dependency_t dependencies[$]={},
+                              input dependency_t success_dependencies[$]={});
     attributes_t defaults[$];
-    issue_window_with_attributes(ops,defaults,timeout,status,{},dependencies);
+    issue_window_with_attributes(ops,defaults,timeout,status,{},dependencies,success_dependencies);
   endtask
   task automatic issue_window_with_attributes(inout operation_t ops[$],
       input attributes_t attributes[$],input int unsigned timeout,output int status,
-      input launch_timing_t timing[$]={},input dependency_t dependencies[$]={});
+      input launch_timing_t timing[$]={},input dependency_t dependencies[$]={},
+      input dependency_t success_dependencies[$]={});
     typedef int indices_t[$];
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
-    indices_t predecessors[];
+    indices_t predecessors[],required_ok[];
     extent_t spans[];
-    bit retired[],write_data_done[];
+    bit retired[],write_data_done[],failed[],cancelled[];
     int nr,nw;
     bit rp[$],bp[$],can_r,can_b;
     bit done,fault;
+    skipped_operations.delete();
     status=1; nr=0; nw=0;
     if(!timeout || !ops.size() || timing.size()>ops.size() ||
        (attributes.size() && attributes.size()!=ops.size())) return;
@@ -371,8 +381,11 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     foreach(bp[k]) can_b|=bp[k];
     if((nr && rp.size() && !can_r) || (nw && bp.size() && !can_b)) return;
     predecessors=new[ops.size()];
+    required_ok=new[ops.size()];
     retired=new[ops.size()];
     write_data_done=new[ops.size()];
+    failed=new[ops.size()];
+    cancelled=new[ops.size()];
     if(order_overlaps) begin
       spans=new[ops.size()];
       foreach(ops[i]) begin
@@ -391,6 +404,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
          link_spec.successor>=ops.size()) return;
       predecessors[link_spec.successor].push_back(link_spec.predecessor);
     end
+    foreach(success_dependencies[k]) begin
+      dependency_t link_spec;
+      link_spec=success_dependencies[k];
+      if($isunknown(link_spec) || link_spec.predecessor>=link_spec.successor ||
+         link_spec.successor>=ops.size()) return;
+      predecessors[link_spec.successor].push_back(link_spec.predecessor);
+      required_ok[link_spec.successor].push_back(link_spec.predecessor);
+    end
     foreach(ops[i]) begin
       ops[i].responses.delete(); ops[i].r_user.delete(); ops[i].b_user='0;
     end
@@ -404,6 +425,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               foreach(ops[i]) if(ops[i].write_en) begin
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
+                if(dependency_failed(required_ok[i],failed)) begin
+                  failed[i]=1; cancelled[i]=1; retired[i]=1; nw--; status=2;
+                  continue;
+                end
                 if(i<timing.size()) repeat(timing[i].address_gap) @(negedge clk);
                 awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
                 awlen=ops[i].beats.size()-1; awburst=ops[i].kind;
@@ -421,6 +446,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               foreach(ops[i]) if(ops[i].write_en) begin
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
+                if(dependency_failed(required_ok[i],failed)) continue;
                 for(int j=0;j<ops[i].beats.size();j++) begin
                   if(i<timing.size() && timing[i].w_gaps.size())
                     repeat(timing[i].w_gaps[j]) @(negedge clk);
@@ -452,6 +478,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 void'(write_ids[bid].pop_front());
                 ops[index].b_user=BUW?buser:'0;
                 ops[index].responses.push_back(bresp);
+                failed[index]=bresp!==(attributes[index].exclusive?2'b01:2'b00);
                 retired[index]=1;
                 if(bresp!==0 && !(attributes[index].exclusive && bresp===1)) status=2;
                 nw--;
@@ -463,6 +490,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               foreach(ops[i]) if(!ops[i].write_en) begin
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
+                if(dependency_failed(required_ok[i],failed)) begin
+                  failed[i]=1; cancelled[i]=1; retired[i]=1; nr--; status=2;
+                  continue;
+                end
                 if(i<timing.size()) repeat(timing[i].address_gap) @(negedge clk);
                 arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
                 arburst=ops[i].kind; arlen=ops[i].beats.size()-1;
@@ -493,6 +524,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
                 if(RUW) ops[index].r_user.push_back(ruser);
                 ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
+                if(rresp!==(attributes[index].exclusive?2'b01:2'b00)) failed[index]=1;
                 if(rresp!==0 && !(attributes[index].exclusive && rresp===1)) status=2;
                 if(rlast) begin
                   void'(read_ids[rid].pop_front()); nr--; retired[index]=1;
@@ -511,6 +543,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     end join
     if(fault) status=5;
     else if(!done) status=rst_n===1?3:4;
+    foreach(cancelled[i]) if(cancelled[i]) skipped_operations.push_back(i);
     idle();
   endtask
 

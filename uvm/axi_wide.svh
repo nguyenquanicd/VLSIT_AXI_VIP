@@ -11,7 +11,8 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
   typedef types_t::launch_timing_t launch_timing_t;
   launch_timing_t timing[$];
   typedef types_t::dependency_t dependency_t;
-  dependency_t dependencies[$];
+  dependency_t dependencies[$],success_dependencies[$];
+  int unsigned skipped_operations[$];
 
   int unsigned budget=200000;
   int status;
@@ -225,6 +226,8 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     attributes=src.attributes;
     timing=src.timing;
     dependencies=src.dependencies;
+    success_dependencies=src.success_dependencies;
+    skipped_operations=src.skipped_operations;
     budget=src.budget;
     status=src.status;
     started=src.started;
@@ -235,7 +238,8 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     if(!$cast(other,rhs) || other==null) return 0;
     if(operations!==other.operations) return 0;
     if(attributes!==other.attributes || timing!==other.timing ||
-       dependencies!==other.dependencies) return 0;
+       dependencies!==other.dependencies || success_dependencies!==other.success_dependencies ||
+       skipped_operations!==other.skipped_operations) return 0;
     if(budget!==other.budget) return 0;
     if(status!==other.status) return 0;
     return 1;
@@ -363,7 +367,8 @@ class axi_wide_driver #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) e
       seq_item_port.get_next_item(req);
       req.started=$time;
       vif.issue_window_with_attributes(req.operations,req.attributes,req.budget,req.status,
-                                       req.timing,req.dependencies);
+                                       req.timing,req.dependencies,req.success_dependencies);
+      req.skipped_operations=vif.skipped_operations;
       req.finished=$time;
       seq_item_port.item_done();
     end
