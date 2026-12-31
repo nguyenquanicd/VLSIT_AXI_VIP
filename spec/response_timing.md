@@ -54,3 +54,7 @@ Runtime qualification remains deferred.
 ## Sparse beat faults
 
 See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.
+
+## Manager launch timing
+
+See [Schedule AXI address launches and W beat gaps independently](launch_timing.md). Runtime qualification remains NOT_RUN.

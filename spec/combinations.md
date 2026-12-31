@@ -52,3 +52,7 @@ See [Inject sparse AXI response errors by active byte and beat index](beat_fault
 ## Partial burst results
 
 See [Extract partial AXI read results and reject responses before their prerequisites](partial_bursts.md). Runtime qualification remains NOT_RUN.
+
+## Manager launch timing
+
+See [Schedule AXI address launches and W beat gaps independently](launch_timing.md). Runtime qualification remains NOT_RUN.

@@ -147,6 +147,10 @@ package axi_bus_types_pkg;
       logic [(ARUW>0?ARUW:1)-1:0] ar_user='0;
       logic [(RUW>0?RUW:1)-1:0] r_user[$];
     } operation_t;
+    typedef struct {
+      int unsigned address_gap;
+      int unsigned w_gaps[$];
+    } launch_timing_t;
     static function logic [B-1:0] operation_lanes(const ref operation_t op,input int j);
       int bytes,offset,aligned,span,start_lane;
       logic [B-1:0] lanes;
@@ -325,13 +329,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   endfunction
   // Sampled independently at the start of each wide window.
   bit rready_pattern[$],bready_pattern[$];
+  typedef types_t::launch_timing_t launch_timing_t;
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
                               output int status);
     attributes_t defaults[$];
     issue_window_with_attributes(ops,defaults,timeout,status);
   endtask
   task automatic issue_window_with_attributes(inout operation_t ops[$],
-      input attributes_t attributes[$],input int unsigned timeout,output int status);
+      input attributes_t attributes[$],input int unsigned timeout,output int status,
+      input launch_timing_t timing[$]={});
     typedef int indices_t[$];
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
     indices_t predecessors[];
@@ -341,12 +347,20 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     bit rp[$],bp[$],can_r,can_b;
     bit done,fault;
     status=1; nr=0; nw=0;
-    if(!timeout || !ops.size() || (attributes.size() && attributes.size()!=ops.size())) return;
+    if(!timeout || !ops.size() || timing.size()>ops.size() ||
+       (attributes.size() && attributes.size()!=ops.size())) return;
     if(!attributes.size()) repeat(ops.size()) attributes.push_back('0);
     foreach(ops[i]) begin
       if(!legal_operation(ops[i])) return;
       if(attributes[i].exclusive && !legal_exclusive(ops[i])) return;
       if(ops[i].write_en) nw++; else nr++;
+    end
+    foreach(timing[i]) begin
+      if($isunknown(timing[i].address_gap)) return;
+      if(timing[i].w_gaps.size() && (!ops[i].write_en ||
+         timing[i].w_gaps.size()!=ops[i].beats.size())) return;
+      for(int j=0;j<timing[i].w_gaps.size();j++)
+        if($isunknown(timing[i].w_gaps[j])) return;
     end
     rp=rready_pattern; bp=bready_pattern;
     foreach(rp[k]) can_r|=rp[k];
@@ -379,6 +393,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               foreach(ops[i]) if(ops[i].write_en) begin
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
+                if(i<timing.size()) repeat(timing[i].address_gap) @(negedge clk);
                 awaddr=ops[i].address; awid=ops[i].id; awsize=ops[i].size;
                 awlen=ops[i].beats.size()-1; awburst=ops[i].kind;
                 {awprot,awcache,awqos,awregion,awlock}=attributes[i];
@@ -396,11 +411,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
                 for(int j=0;j<ops[i].beats.size();j++) begin
+                  if(i<timing.size() && timing[i].w_gaps.size())
+                    repeat(timing[i].w_gaps[j]) @(negedge clk);
                   wuser=(WUW && ops[i].w_user.size())?ops[i].w_user[j]:'0;
                   wvalid=1; wdata=ops[i].beats[j]; wlast=j+1==ops[i].beats.size();
                   wstrb=ops[i].strobes.size()?ops[i].strobes[j]:operation_lanes(ops[i],j);
                   do @(posedge clk); while(wready!==1);
                   @(negedge clk);
+                  wvalid=0; wlast=0;
                   if(j+1==ops[i].beats.size()) write_data_done[i]=1;
                 end
                 wvalid=0; wlast=0;
@@ -434,6 +452,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               foreach(ops[i]) if(!ops[i].write_en) begin
                 for(int k=0;k<predecessors[i].size();k++)
                   while(!retired[predecessors[i][k]]) @(negedge clk);
+                if(i<timing.size()) repeat(timing[i].address_gap) @(negedge clk);
                 arid=ops[i].id; araddr=ops[i].address; arsize=ops[i].size;
                 arburst=ops[i].kind; arlen=ops[i].beats.size()-1;
                 {arprot,arcache,arqos,arregion,arlock}=attributes[i];

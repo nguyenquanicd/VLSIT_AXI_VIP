@@ -40,3 +40,7 @@ See [Plan masked AXI rows across page boundaries with signed strides](strided_ro
 ## Partial burst results
 
 See [Extract partial AXI read results and reject responses before their prerequisites](partial_bursts.md). Runtime qualification remains NOT_RUN.
+
+## Manager launch timing
+
+See [Schedule AXI address launches and W beat gaps independently](launch_timing.md). Runtime qualification remains NOT_RUN.
