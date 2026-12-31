@@ -36,3 +36,7 @@ See [response scheduling](response_timing.md) for optional QoS arbitration, per-
 ## Strided spans
 
 See [Plan masked AXI rows across page boundaries with signed strides](strided_rows.md). Runtime qualification remains NOT_RUN.
+
+## Partial burst results
+
+See [Extract partial AXI read results and reject responses before their prerequisites](partial_bursts.md). Runtime qualification remains NOT_RUN.

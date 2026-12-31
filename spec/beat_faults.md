@@ -20,3 +20,7 @@ sparse_errors counts tickets with one or more errors. sparse_bad_read_beats coun
 
 
 Runtime qualification remains NOT_RUN.
+
+## Partial burst results
+
+See [Extract partial AXI read results and reject responses before their prerequisites](partial_bursts.md). Runtime qualification remains NOT_RUN.

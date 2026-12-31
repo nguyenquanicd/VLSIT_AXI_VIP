@@ -64,3 +64,7 @@ See [Plan masked AXI rows across page boundaries with signed strides](strided_ro
 ## Sparse beat faults
 
 See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.
+
+## Partial burst results
+
+See [Extract partial AXI read results and reject responses before their prerequisites](partial_bursts.md). Runtime qualification remains NOT_RUN.

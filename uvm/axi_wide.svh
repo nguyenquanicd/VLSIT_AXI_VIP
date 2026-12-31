@@ -150,6 +150,48 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     return 1;
   endfunction
 
+  localparam bit [7:0] READ_MISSING=1,READ_SLVERR=2,READ_DECERR=4,
+                       READ_INVALID_RESP=8,READ_UNKNOWN_BYTE=16;
+  function bit read_results(input int unsigned index,output logic [7:0] bytes[$],
+      output logic [1:0] codes[$],output bit [7:0] flags[$]);
+    operation_t op;
+    bit exclusive;
+    bytes.delete(); codes.delete(); flags.delete();
+    if(!(status inside {0,2,3,4,5}) || index>=operations.size() ||
+       (attributes.size() && attributes.size()!=operations.size())) return 0;
+    op=operations[index];
+    if(op.write_en || !types_t::legal_operation(op) || op.responses.size()>op.beats.size()) return 0;
+    exclusive=attributes.size() && attributes[index].exclusive;
+    foreach(op.beats[j]) begin
+      logic [DW/8-1:0] lanes;
+      logic [1:0] code;
+      bit [7:0] flag;
+      lanes=types_t::operation_lanes(op,j);
+      code='x; flag=0;
+      if(j>=op.responses.size()) flag=READ_MISSING;
+      else begin
+        code=op.responses[j];
+        case(code)
+          2'b00: ;
+          2'b01: if(!exclusive) flag=READ_INVALID_RESP;
+          2'b10: flag=READ_SLVERR;
+          2'b11: flag=READ_DECERR;
+          default: flag=READ_INVALID_RESP;
+        endcase
+      end
+      for(int k=0;k<DW/8;k++) if(lanes[k]) begin
+        logic [7:0] value;
+        bit [7:0] byte_flag;
+        value=op.beats[j][8*k+:8];
+        byte_flag=flag;
+        if(!byte_flag && $isunknown(value)) byte_flag=READ_UNKNOWN_BYTE;
+        bytes.push_back(byte_flag?'x:value);
+        codes.push_back(code); flags.push_back(byte_flag);
+      end
+    end
+    return 1;
+  endfunction
+
   function bit read_bytes(input int unsigned first,count,output logic [7:0] bytes[$]);
     bytes.delete();
     if(status || !count || first>=operations.size() || count>operations.size()-first) return 0;

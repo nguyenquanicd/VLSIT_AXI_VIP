@@ -336,7 +336,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
     indices_t predecessors[];
     extent_t spans[];
-    bit retired[];
+    bit retired[],write_data_done[];
     int nr,nw;
     bit rp[$],bp[$],can_r,can_b;
     bit done,fault;
@@ -354,6 +354,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     if((nr && rp.size() && !can_r) || (nw && bp.size() && !can_b)) return;
     predecessors=new[ops.size()];
     retired=new[ops.size()];
+    write_data_done=new[ops.size()];
     if(order_overlaps) begin
       spans=new[ops.size()];
       foreach(ops[i]) begin
@@ -384,9 +385,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 awuser=AWUW?ops[i].aw_user:'0;
                 awvalid=1;
                 do @(posedge clk); while(awready!==1);
+                @(negedge clk);
                 if(!write_ids.exists(awid)) write_ids[awid]={};
                 write_ids[awid].push_back(i);
-                @(negedge clk); awvalid=0;
+                awvalid=0;
               end
             end
             begin
@@ -399,6 +401,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                   wstrb=ops[i].strobes.size()?ops[i].strobes[j]:operation_lanes(ops[i],j);
                   do @(posedge clk); while(wready!==1);
                   @(negedge clk);
+                  if(j+1==ops[i].beats.size()) write_data_done[i]=1;
                 end
                 wvalid=0; wlast=0;
               end
@@ -415,7 +418,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 if($isunknown(bid) || !write_ids.exists(bid) || !write_ids[bid].size()) begin
                   fault=1; break;
                 end
-                index=write_ids[bid].pop_front();
+                index=write_ids[bid][0];
+                if(!write_data_done[index]) begin fault=1; break; end
+                void'(write_ids[bid].pop_front());
                 ops[index].b_user=BUW?buser:'0;
                 ops[index].responses.push_back(bresp);
                 retired[index]=1;
@@ -435,9 +440,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 aruser=ARUW?ops[i].ar_user:'0;
                 arvalid=1;
                 do @(posedge clk); while(arready!==1);
+                @(negedge clk);
                 if(!read_ids.exists(arid)) read_ids[arid]={};
                 read_ids[arid].push_back(i);
-                @(negedge clk); arvalid=0;
+                arvalid=0;
               end
             end
             begin
@@ -453,10 +459,11 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                   fault=1; break;
                 end
                 index=read_ids[rid][0]; j=ops[index].responses.size();
+                if(j>=ops[index].beats.size()) begin fault=1; break; end
+                if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
                 if(RUW) ops[index].r_user.push_back(ruser);
                 ops[index].beats[j]=rdata; ops[index].responses.push_back(rresp);
                 if(rresp!==0 && !(attributes[index].exclusive && rresp===1)) status=2;
-                if(rlast!==(j+1==ops[index].beats.size())) begin fault=1; break; end
                 if(rlast) begin
                   void'(read_ids[rid].pop_front()); nr--; retired[index]=1;
                 end
