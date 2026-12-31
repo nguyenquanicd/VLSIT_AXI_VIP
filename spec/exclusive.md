@@ -55,3 +55,7 @@ The [sparse AXI responder](sparse_target.md) supplies replies, enforces region p
 ## Sparse beat faults
 
 See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.
+
+## Explicit operation ordering
+
+See [Order AXI wide operations by explicit response dependencies](explicit_dependencies.md). Runtime qualification remains NOT_RUN.

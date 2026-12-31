@@ -10,6 +10,8 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
   attributes_t attributes[$];
   typedef types_t::launch_timing_t launch_timing_t;
   launch_timing_t timing[$];
+  typedef types_t::dependency_t dependency_t;
+  dependency_t dependencies[$];
 
   int unsigned budget=200000;
   int status;
@@ -222,6 +224,7 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     operations=src.operations;
     attributes=src.attributes;
     timing=src.timing;
+    dependencies=src.dependencies;
     budget=src.budget;
     status=src.status;
     started=src.started;
@@ -231,7 +234,8 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     self_t other;
     if(!$cast(other,rhs) || other==null) return 0;
     if(operations!==other.operations) return 0;
-    if(attributes!==other.attributes || timing!==other.timing) return 0;
+    if(attributes!==other.attributes || timing!==other.timing ||
+       dependencies!==other.dependencies) return 0;
     if(budget!==other.budget) return 0;
     if(status!==other.status) return 0;
     return 1;
@@ -358,7 +362,8 @@ class axi_wide_driver #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) e
     forever begin
       seq_item_port.get_next_item(req);
       req.started=$time;
-      vif.issue_window_with_attributes(req.operations,req.attributes,req.budget,req.status,req.timing);
+      vif.issue_window_with_attributes(req.operations,req.attributes,req.budget,req.status,
+                                       req.timing,req.dependencies);
       req.finished=$time;
       seq_item_port.item_done();
     end

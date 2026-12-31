@@ -23,3 +23,7 @@ The example gives the first write data beat an opportunity to precede its addres
 
 
 Runtime qualification remains NOT_RUN.
+
+## Explicit operation ordering
+
+See [Order AXI wide operations by explicit response dependencies](explicit_dependencies.md). Runtime qualification remains NOT_RUN.

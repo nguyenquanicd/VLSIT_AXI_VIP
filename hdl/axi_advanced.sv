@@ -151,6 +151,9 @@ package axi_bus_types_pkg;
       int unsigned address_gap;
       int unsigned w_gaps[$];
     } launch_timing_t;
+    typedef struct packed {
+      int unsigned predecessor,successor;
+    } dependency_t;
     static function logic [B-1:0] operation_lanes(const ref operation_t op,input int j);
       int bytes,offset,aligned,span,start_lane;
       logic [B-1:0] lanes;
@@ -330,14 +333,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   // Sampled independently at the start of each wide window.
   bit rready_pattern[$],bready_pattern[$];
   typedef types_t::launch_timing_t launch_timing_t;
+  typedef types_t::dependency_t dependency_t;
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
-                              output int status);
+                              output int status,input dependency_t dependencies[$]={});
     attributes_t defaults[$];
-    issue_window_with_attributes(ops,defaults,timeout,status);
+    issue_window_with_attributes(ops,defaults,timeout,status,{},dependencies);
   endtask
   task automatic issue_window_with_attributes(inout operation_t ops[$],
       input attributes_t attributes[$],input int unsigned timeout,output int status,
-      input launch_timing_t timing[$]={});
+      input launch_timing_t timing[$]={},input dependency_t dependencies[$]={});
     typedef int indices_t[$];
     indices_t read_ids[bit[IW-1:0]],write_ids[bit[IW-1:0]];
     indices_t predecessors[];
@@ -379,6 +383,13 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
             predecessors[i].push_back(j);
         end
       end
+    end
+    foreach(dependencies[k]) begin
+      dependency_t link_spec;
+      link_spec=dependencies[k];
+      if($isunknown(link_spec) || link_spec.predecessor>=link_spec.successor ||
+         link_spec.successor>=ops.size()) return;
+      predecessors[link_spec.successor].push_back(link_spec.predecessor);
     end
     foreach(ops[i]) begin
       ops[i].responses.delete(); ops[i].r_user.delete(); ops[i].b_user='0;

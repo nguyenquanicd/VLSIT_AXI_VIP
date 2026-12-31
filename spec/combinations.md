@@ -56,3 +56,7 @@ See [Extract partial AXI read results and reject responses before their prerequi
 ## Manager launch timing
 
 See [Schedule AXI address launches and W beat gaps independently](launch_timing.md). Runtime qualification remains NOT_RUN.
+
+## Explicit operation ordering
+
+See [Order AXI wide operations by explicit response dependencies](explicit_dependencies.md). Runtime qualification remains NOT_RUN.
