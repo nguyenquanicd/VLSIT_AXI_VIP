@@ -62,3 +62,7 @@ Supply clock and reset, initialize the manager with link.idle() and run issue af
 The monitor preserves four-state USER samples. user_fault bits zero through four correspond to AW, W, B, AR and R. A change during a stall through the acceptance edge marks the associated transfer malformed. Set reject_unknown_user to flag X/Z on enabled channels while valid. Unstable samples increment unstable_user per channel. Dropping VALID while stalled increments withdrawn_user without attaching a fault to an unrelated future transfer. Reset clears pending associations. Counters accumulate for the life of the monitor.
 
 Static compilation only. Runtime qualification remains pending.
+
+## Wide response timing
+
+See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.

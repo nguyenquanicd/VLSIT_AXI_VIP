@@ -32,3 +32,7 @@ See [reservation tracking, masked updates and retry outcomes](exclusive.md).
 ## Optional wide AXI sidebands
 
 See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
+
+## Wide response timing
+
+See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.

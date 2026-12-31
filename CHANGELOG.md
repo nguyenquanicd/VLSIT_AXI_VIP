@@ -92,3 +92,7 @@ See [passive register prediction](spec/prediction.md) for wide monitor connectio
 ## Optional wide AXI sidebands
 
 See [USER channels](spec/user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
+
+## Wide response timing
+
+See [response scheduling](spec/response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.

@@ -163,6 +163,8 @@ package axi_bus_types_pkg;
       int unsigned delay_cycles;
       logic [(BUW>0?BUW:1)-1:0] b_user='0;
       logic [(RUW>0?RUW:1)-1:0] r_user[$];
+      // Idle opportunities after each accepted non-final R beat.
+      int unsigned r_gaps[$];
     } reply_t;
 
     typedef struct packed {
@@ -315,6 +317,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     r.high=r.low-r.low%width+span-1;
     return r;
   endfunction
+  // Sampled independently at the start of each wide window.
+  bit rready_pattern[$],bready_pattern[$];
   task automatic issue_window(inout operation_t ops[$],input int unsigned timeout,
                               output int status);
     attributes_t defaults[$];
@@ -328,6 +332,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     extent_t spans[];
     bit retired[];
     int nr,nw;
+    bit rp[$],bp[$],can_r,can_b;
     bit done,fault;
     status=1; nr=0; nw=0;
     if(!timeout || !ops.size() || (attributes.size() && attributes.size()!=ops.size())) return;
@@ -337,6 +342,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       if(attributes[i].exclusive && !legal_exclusive(ops[i])) return;
       if(ops[i].write_en) nw++; else nr++;
     end
+    rp=rready_pattern; bp=bready_pattern;
+    foreach(rp[k]) can_r|=rp[k];
+    foreach(bp[k]) can_b|=bp[k];
+    if((nr && rp.size() && !can_r) || (nw && bp.size() && !can_b)) return;
     predecessors=new[ops.size()];
     retired=new[ops.size()];
     if(order_overlaps) begin
@@ -389,10 +398,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               end
             end
             begin
-              bready=nw!=0;
-              repeat(nw) begin
+              int phase_b;
+              phase_b=0;
+              while(nw) begin
                 int index;
-                do @(posedge clk); while(bvalid!==1);
+                bready=bp.size()?bp[phase_b]:1;
+                if(bp.size()) phase_b=(phase_b+1)%bp.size();
+                @(posedge clk);
+                if(!bready || bvalid!==1) begin @(negedge clk); continue; end
                 if($isunknown(bid) || !write_ids.exists(bid) || !write_ids[bid].size()) begin
                   fault=1; break;
                 end
@@ -401,8 +414,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 ops[index].responses.push_back(bresp);
                 retired[index]=1;
                 if(bresp!==0 && !(attributes[index].exclusive && bresp===1)) status=2;
+                nw--;
+                @(negedge clk);
               end
-              @(negedge clk); bready=0;
+              bready=0;
             end
             begin
               foreach(ops[i]) if(!ops[i].write_en) begin
@@ -420,10 +435,14 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               end
             end
             begin
-              rready=nr!=0;
+              int phase_r;
+              phase_r=0;
               while(nr) begin
                 int index,j;
-                do @(posedge clk); while(rvalid!==1);
+                rready=rp.size()?rp[phase_r]:1;
+                if(rp.size()) phase_r=(phase_r+1)%rp.size();
+                @(posedge clk);
+                if(!rready || rvalid!==1) begin @(negedge clk); continue; end
                 if($isunknown(rid) || !read_ids.exists(rid) || !read_ids[rid].size()) begin
                   fault=1; break;
                 end
@@ -435,8 +454,9 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
                 if(rlast) begin
                   void'(read_ids[rid].pop_front()); nr--; retired[index]=1;
                 end
+                @(negedge clk);
               end
-              @(negedge clk); rready=0;
+              rready=0;
             end
           join
           done=1;
@@ -460,6 +480,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   int unsigned max_outstanding=32,max_buffered_w=512;
   bit stall_aw,stall_ar,stall_w,allow_interleave=1;
   bit automatic_exclusive=0;
+  bit prioritize_qos=0;
+  int unsigned qos_age_limit=16;
   typedef bit [IW-1:0] source_id_t;
   function automatic bit same_reservation(input request_t rd,wr);
     return rd.op.address==wr.op.address && rd.op.kind==wr.op.kind &&
@@ -530,6 +552,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     reply_t replies[tag_t],response;
     write_beat_t w_fifo[$],beat_in;
     int progress[tag_t];
+    int unsigned age[tag_t];
+    int pick[2],score[2];
     bit posted[tag_t];
     tag_t active_b,active_r,hold_read,t;
     int nr,nw;
@@ -543,19 +567,37 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       while(pending.try_get(response)) begin
         t=response.ticket;
         if(!posted.exists(t) || replies.exists(t)) begin discarded_replies++; continue; end
-        replies[t]=response; scheduled.push_back(t);
+        replies[t]=response; age[t]=0; scheduled.push_back(t);
       end
-      for(int j=0;j<scheduled.size();j++) begin
-        t=scheduled[j]; q=transactions[t];
+      // Rank only eligible ID heads. A stalled output never re-arbitrates.
+      foreach(pick[ch]) begin pick[ch]=-1; score[ch]=-1; end
+      foreach(scheduled[j]) begin
+        int ch,rank_value;
+        t=scheduled[j]; q=transactions[t]; ch=q.op.write_en;
         if(replies[t].delay_cycles) begin replies[t].delay_cycles--; continue; end
-        if(q.op.write_en) begin
+        if(ch) begin
           if(bvalid || order_b[q.op.id][0]!=t) continue;
+        end else if(rvalid || order_r[q.op.id][0]!=t || (hold_read && hold_read!=t)) continue;
+        rank_value=0;
+        if(prioritize_qos) begin
+          if(!$isunknown(q.qos)) rank_value=q.qos;
+          if(qos_age_limit && age[t]>=qos_age_limit) rank_value=16;
+          if(age[t]!='1) age[t]++;
+        end
+        if(rank_value>score[ch]) begin
+          score[ch]=rank_value; pick[ch]=j;
+        end
+      end
+      // Delete in descending index order so both picks refer to the same scan.
+      for(int j=scheduled.size()-1;j>=0;j--) begin
+        if(j!=pick[0] && j!=pick[1]) continue;
+        t=scheduled[j]; q=transactions[t]; age.delete(t);
+        if(q.op.write_en) begin
           active_b=t; bid=q.op.id; bvalid=1;
           buser=BUW?replies[t].b_user:'0;
           bresp=resolve_code(q,replies[t].codes.size()?replies[t].codes[0]:0);
         end else begin
           int k;
-          if(rvalid || order_r[q.op.id][0]!=t || (hold_read && hold_read!=t)) continue;
           k=progress[t]; active_r=t; rid=q.op.id; rvalid=1;
           rlast=k+1==q.op.beats.size();
           rdata=k<replies[t].data.size()?replies[t].data[k]:'0;
@@ -563,7 +605,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
           rresp=resolve_code(q,k<replies[t].codes.size()?replies[t].codes[k]:0);
           if(!allow_interleave) hold_read=t;
         end
-        scheduled.delete(j); j--;
+        scheduled.delete(j);
       end
       @(posedge clk);
       take_b=bvalid && bready===1; take_r=rvalid && rready===1;
@@ -586,7 +628,11 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
           void'(order_r[rid].pop_front()); nr--; hold_read=0;
           if(!order_r[rid].size()) order_r.delete(rid);
           transactions.delete(t); replies.delete(t); posted.delete(t); progress.delete(t);
-        end else begin progress[t]++; scheduled.push_back(t); end
+        end else begin
+          if(progress[t]<replies[t].r_gaps.size())
+            replies[t].delay_cycles=replies[t].r_gaps[progress[t]];
+          progress[t]++; age[t]=0; scheduled.push_back(t);
+        end
       end
       if(take_aw) begin
         q=sample_address(1); t=q.ticket; transactions[t]=q; progress[t]=0;

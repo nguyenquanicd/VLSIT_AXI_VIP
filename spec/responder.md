@@ -86,3 +86,7 @@ See [interface types and example](typed_uvm.md).
 ## Wide exclusive transfers
 
 See [reservation tracking, masked updates and retry outcomes](exclusive.md).
+
+## Wide response timing
+
+See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.
