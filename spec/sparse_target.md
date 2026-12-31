@@ -30,3 +30,7 @@ A read snapshots bytes at AR acceptance. A write commits when its address and da
 sparse_committed counts permitted write transactions including zero strobes. sparse_failed_exclusive counts OKAY exclusive failures. sparse_errors counts rejected requests once per ticket. Counters persist through reset. Reset discards outstanding work and reservations. Bytes persist unless sparse_clear_on_reset is set, which also clears preloads when starting under reset.
 
 This responder provides stimulus only. Independent RTL qualification is still required. Runtime status is NOT_RUN.
+
+## Sparse beat faults
+
+See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.

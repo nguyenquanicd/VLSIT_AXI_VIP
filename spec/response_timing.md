@@ -50,3 +50,7 @@ Supply a clock and reset. Call configure_link before starting link.target and an
 ~~~
 
 Runtime qualification remains deferred.
+
+## Sparse beat faults
+
+See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.

@@ -44,3 +44,7 @@ See [Pack and unpack masked AXI byte payloads for explicit burst types](explicit
 ## Strided spans
 
 See [Plan masked AXI rows across page boundaries with signed strides](strided_rows.md). Runtime qualification remains NOT_RUN.
+
+## Sparse beat faults
+
+See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.

@@ -567,6 +567,56 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   bit sparse_mode=0,sparse_clear_on_reset=0;
   longint unsigned sparse_committed=0,sparse_failed_exclusive=0,sparse_errors=0;
 
+  typedef struct {
+    sparse_addr_t low,high;
+    bit wr;
+    logic [1:0] code;
+    int beat;
+    longint unsigned skip,limit,hits;
+  } sparse_fault_t;
+  sparse_fault_t sparse_faults[$];
+  longint unsigned sparse_bad_read_beats=0;
+
+  function automatic void add_sparse_fault(input sparse_addr_t low,high,
+      input bit wr,input logic [1:0] code,input int beat=-1,
+      input longint unsigned skip=0,limit=0);
+    sparse_fault_t rule;
+    if(target_running || low>high || !(code inside {2'b10,2'b11}) ||
+       $isunknown(code) || beat< -1 || beat>255)
+      $fatal(1,"Invalid or late AXI sparse fault");
+    rule='{low,high,wr,code,beat,skip,limit,0};
+    sparse_faults.push_back(rule);
+  endfunction
+
+  // Match at snapshot or write assembly. Backpressure cannot consume a rule.
+  function automatic logic [1:0] sparse_beat_fault(input request_t q,input int j);
+    sparse_addr_t base;
+    logic [B-1:0] lanes;
+    if(!sparse_faults.size()) return 0;
+    base=beat_word(q.op,j);
+    if(q.op.write_en) lanes=q.op.strobes[j];
+    else lanes=operation_lanes(q.op,j);
+    foreach(sparse_faults[i]) begin
+      bit hit;
+      hit=0;
+      if(sparse_faults[i].wr!=q.op.write_en ||
+         (sparse_faults[i].beat>=0 && sparse_faults[i].beat!=j) ||
+         (sparse_faults[i].limit && sparse_faults[i].hits>=sparse_faults[i].limit)) continue;
+      for(int k=0;k<B;k++) if(lanes[k]) begin
+        sparse_addr_t addr;
+        addr=base+k;
+        if(addr>=sparse_faults[i].low && addr<=sparse_faults[i].high) begin
+          hit=1; break;
+        end
+      end
+      if(!hit) continue;
+      if(sparse_faults[i].skip) begin sparse_faults[i].skip--; continue; end
+      sparse_faults[i].hits++;
+      return sparse_faults[i].code;
+    end
+    return 0;
+  endfunction
+
   function automatic void add_sparse_region(input sparse_addr_t low,high,
       input bit readable,writable,input int unsigned latency=0,gap=0);
     sparse_region_t region;
@@ -600,8 +650,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     logic [DW-1:0] word_value;
     logic [B-1:0] lanes;
     r.ticket=q.ticket; r.delay_cycles=region.latency;
-    if(code[1]) sparse_errors++;
     if(q.op.write_en) begin
+      if(code[1]) sparse_errors++;
       r.codes.push_back(code); r.b_user=sparse_buser;
       if(!code[1] && q.write_permitted) begin
         foreach(q.op.beats[j]) begin
@@ -613,17 +663,28 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
         end
         sparse_committed++;
       end else if(!code[1] && q.exclusive) sparse_failed_exclusive++;
-    end else foreach(q.op.beats[j]) begin
-      word_value='0;
-      if(!code[1]) begin
-        base=beat_word(q.op,j); lanes=operation_lanes(q.op,j);
-        for(int k=0;k<B;k++) if(lanes[k]) begin
-          addr=base+k;
-          word_value[8*k+:8]=sparse_bytes.exists(addr)?sparse_bytes[addr]:sparse_fill;
+    end else begin
+      bit failed;
+      failed=0;
+      foreach(q.op.beats[j]) begin
+        logic [1:0] beat_code;
+        beat_code=code;
+        if(!code[1]) beat_code=sparse_beat_fault(q,j);
+        if(beat_code[1]) begin
+          failed=1; sparse_bad_read_beats++;
         end
+        word_value='0;
+        if(!beat_code[1]) begin
+          base=beat_word(q.op,j); lanes=operation_lanes(q.op,j);
+          for(int k=0;k<B;k++) if(lanes[k]) begin
+            addr=base+k;
+            word_value[8*k+:8]=sparse_bytes.exists(addr)?sparse_bytes[addr]:sparse_fill;
+          end
+        end
+        r.codes.push_back(beat_code); r.data.push_back(word_value); r.r_user.push_back(sparse_ruser);
+        if(j+1<q.op.beats.size()) r.r_gaps.push_back(region.gap);
       end
-      r.codes.push_back(code); r.data.push_back(word_value); r.r_user.push_back(sparse_ruser);
-      if(j+1<q.op.beats.size()) r.r_gaps.push_back(region.gap);
+      if(failed) sparse_errors++;
     end
     pending.put(r);
   endtask
@@ -771,6 +832,12 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
             end
             if(local_store) begin
               local_code=sparse_decode(q,local_region);
+              if(!local_code[1] && q.write_permitted && sparse_faults.size()) begin
+                foreach(q.op.beats[j]) begin
+                  local_code=sparse_beat_fault(q,j);
+                  if(local_code[1]) break;
+                end
+              end
               if(local_code[1]) q.write_permitted=0;
             end
             if(q.write_permitted) begin
