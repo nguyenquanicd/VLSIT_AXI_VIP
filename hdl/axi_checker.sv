@@ -63,4 +63,31 @@ interface axi_checker(
     else $error("AXI_B_STALL");
   c_b_stall: cover property (@(posedge clk) disable iff(rst_n!==1)
     bvalid && !bready);
+
+  // Opt in before releasing reset. These checks assume connected pins.
+  bit strict_pins=0;
+  a_axi_handshake: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1) |-> (!$isunknown({awvalid,awready,wvalid,wready,bvalid,bready,arvalid,arready,rvalid,rready}))) else $error("AXI_PIN_HANDSHAKE");
+  c_axi_handshake_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (1));
+  a_axi_aw_control: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid) |-> (!$isunknown({awaddr,awid,awsize,awlen,awburst,awlock,awprot,awcache,awregion,awqos}) && awsize<=2)) else $error("AXI_PIN_AW_CONTROL");
+  c_axi_aw_control_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (awvalid));
+  a_axi_ar_control: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid) |-> (!$isunknown({araddr,arid,arsize,arlen,arburst,arlock,arprot,arcache,arregion,arqos}) && arsize<=2 && arburst!=3)) else $error("AXI_PIN_AR_CONTROL");
+  c_axi_ar_control_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (arvalid));
+  a_axi_write_lanes: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid) |-> (!$isunknown({wlast,wstrb}) && !$isunknown(wdata & {{8{wstrb[3]}},{8{wstrb[2]}},{8{wstrb[1]}},{8{wstrb[0]}}}))) else $error("AXI_PIN_WRITE_LANES");
+  c_axi_write_lanes_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (wvalid));
+  a_axi_response_b: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid) |-> (!$isunknown({bid,bresp}))) else $error("AXI_PIN_RESPONSE_B");
+  c_axi_response_b_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (bvalid));
+  a_axi_response_r: assert property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid) |-> (!$isunknown({rid,rresp,rlast}))) else $error("AXI_PIN_RESPONSE_R");
+  c_axi_response_r_trigger: cover property (@(posedge clk) disable iff (rst_n!==1'b1 || !strict_pins)
+    (rvalid));
 endinterface

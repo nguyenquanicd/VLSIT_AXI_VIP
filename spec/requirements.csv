@@ -1,3 +1,25 @@
-id,kind,expression,status
-AXI_001,ASSERT,"wvalid && !wready |=> wvalid && $stable({wdata,wstrb,wlast})",NOT_RUN
-AXI_002,COVER,"(awvalid && awready) || (wvalid && wready) || (bvalid && bready) || (arvalid && arready) || (rvalid && rready)",NOT_RUN
+id,kind,expression,status,label,disable_iff
+AXI_001,ASSERT,"wvalid && !wready |=> wvalid && $stable({wdata,wstrb,wlast})",NOT_RUN,a_axi_001,rst_n!==1'b1
+AXI_002,COVER,(awvalid && awready) || (wvalid && wready) || (bvalid && bready) || (arvalid && arready) || (rvalid && rready),NOT_RUN,c_axi_activity,rst_n!==1'b1
+A_AXI_002,ASSERT,"(awvalid) |-> (awburst inside {0,1,2})",NOT_RUN,a_axi_002,rst_n!==1'b1
+C_AXI_FAULT_CONDITION,COVER,(awvalid),NOT_RUN,c_axi_fault_condition,rst_n!==1'b1
+A_AW_HOLD,ASSERT,"awvalid && !awready |=> awvalid && $stable({awid,awaddr,awlen,awsize,awburst,awprot,awcache,awqos,awregion,awlock})) else $error(""AXI_AW_STALL""",NOT_RUN,a_aw_hold,rst_n!==1
+C_AW_STALL,COVER,awvalid && !awready,NOT_RUN,c_aw_stall,rst_n!==1
+A_AR_HOLD,ASSERT,"arvalid && !arready |=> arvalid && $stable({arid,araddr,arlen,arsize,arburst,arprot,arcache,arqos,arregion,arlock})) else $error(""AXI_AR_STALL""",NOT_RUN,a_ar_hold,rst_n!==1
+C_AR_STALL,COVER,arvalid && !arready,NOT_RUN,c_ar_stall,rst_n!==1
+A_R_HOLD,ASSERT,"rvalid && !rready |=> rvalid && $stable({rid,rdata,rresp,rlast})) else $error(""AXI_R_STALL""",NOT_RUN,a_r_hold,rst_n!==1
+C_R_STALL,COVER,rvalid && !rready,NOT_RUN,c_r_stall,rst_n!==1
+A_B_HOLD,ASSERT,"bvalid && !bready |=> bvalid && $stable({bid,bresp})) else $error(""AXI_B_STALL""",NOT_RUN,a_b_hold,rst_n!==1
+C_B_STALL,COVER,bvalid && !bready,NOT_RUN,c_b_stall,rst_n!==1
+A_AXI_HANDSHAKE,ASSERT,"(1) |-> (!$isunknown({awvalid,awready,wvalid,wready,bvalid,bready,arvalid,arready,rvalid,rready}))",NOT_RUN,a_axi_handshake,rst_n!==1'b1 || !strict_pins
+C_AXI_HANDSHAKE_TRIGGER,COVER,(1),NOT_RUN,c_axi_handshake_trigger,rst_n!==1'b1 || !strict_pins
+A_AXI_AW_CONTROL,ASSERT,"(awvalid) |-> (!$isunknown({awaddr,awid,awsize,awlen,awburst,awlock,awprot,awcache,awregion,awqos}) && awsize<=2)",NOT_RUN,a_axi_aw_control,rst_n!==1'b1 || !strict_pins
+C_AXI_AW_CONTROL_TRIGGER,COVER,(awvalid),NOT_RUN,c_axi_aw_control_trigger,rst_n!==1'b1 || !strict_pins
+A_AXI_AR_CONTROL,ASSERT,"(arvalid) |-> (!$isunknown({araddr,arid,arsize,arlen,arburst,arlock,arprot,arcache,arregion,arqos}) && arsize<=2 && arburst!=3)",NOT_RUN,a_axi_ar_control,rst_n!==1'b1 || !strict_pins
+C_AXI_AR_CONTROL_TRIGGER,COVER,(arvalid),NOT_RUN,c_axi_ar_control_trigger,rst_n!==1'b1 || !strict_pins
+A_AXI_WRITE_LANES,ASSERT,"(wvalid) |-> (!$isunknown({wlast,wstrb}) && !$isunknown(wdata & {{8{wstrb[3]}},{8{wstrb[2]}},{8{wstrb[1]}},{8{wstrb[0]}}}))",NOT_RUN,a_axi_write_lanes,rst_n!==1'b1 || !strict_pins
+C_AXI_WRITE_LANES_TRIGGER,COVER,(wvalid),NOT_RUN,c_axi_write_lanes_trigger,rst_n!==1'b1 || !strict_pins
+A_AXI_RESPONSE_B,ASSERT,"(bvalid) |-> (!$isunknown({bid,bresp}))",NOT_RUN,a_axi_response_b,rst_n!==1'b1 || !strict_pins
+C_AXI_RESPONSE_B_TRIGGER,COVER,(bvalid),NOT_RUN,c_axi_response_b_trigger,rst_n!==1'b1 || !strict_pins
+A_AXI_RESPONSE_R,ASSERT,"(rvalid) |-> (!$isunknown({rid,rresp,rlast}))",NOT_RUN,a_axi_response_r,rst_n!==1'b1 || !strict_pins
+C_AXI_RESPONSE_R_TRIGGER,COVER,(rvalid),NOT_RUN,c_axi_response_r_trigger,rst_n!==1'b1 || !strict_pins

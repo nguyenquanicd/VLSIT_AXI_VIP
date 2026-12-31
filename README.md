@@ -99,3 +99,7 @@ See [USER channels](spec/user_channels.md) for independent widths, beat queues, 
 ## Wide response timing
 
 See [response scheduling](spec/response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.
+
+## Base pin checks
+
+See the [property inventory](spec/pin_checks.md) for strict_pins configuration, signal assumptions and runtime status.
