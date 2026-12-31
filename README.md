@@ -115,3 +115,7 @@ The [sparse AXI responder](spec/sparse_target.md) supplies replies, enforces reg
 ## Explicit byte bursts
 
 See [Pack and unpack masked AXI byte payloads for explicit burst types](spec/explicit_bursts.md). Runtime qualification remains NOT_RUN.
+
+## Strided spans
+
+See [Plan masked AXI rows across page boundaries with signed strides](spec/strided_rows.md). Runtime qualification remains NOT_RUN.

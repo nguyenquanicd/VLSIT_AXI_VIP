@@ -32,3 +32,7 @@ See [reservation tracking, masked updates and retry outcomes](exclusive.md).
 ## Wide response timing
 
 See [response scheduling](response_timing.md) for optional QoS arbitration, per-beat read gaps and independent BREADY and RREADY patterns.
+
+## Strided spans
+
+See [Plan masked AXI rows across page boundaries with signed strides](strided_rows.md). Runtime qualification remains NOT_RUN.

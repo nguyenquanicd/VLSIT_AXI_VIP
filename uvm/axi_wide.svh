@@ -49,6 +49,47 @@ class axi_wide_item #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) ext
     end
     return 1;
   endfunction
+  // Each row starts a new exact-span plan, even for stride zero.
+  function bit append_rows(input bit wr,input bit [AW-1:0] address,
+      input longint signed stride,input int unsigned row_bytes,input bit [IW-1:0] id,
+      input logic [7:0] payload[$],input bit enabled[$],input attributes_t attr='0);
+    self_t plan;
+    bit signed [96:0] cursor,delta;
+    int unsigned consumed;
+    if(!row_bytes || !payload.size() || payload.size()%row_bytes ||
+       (enabled.size() && (!wr || enabled.size()!=payload.size())) ||
+       (attributes.size() && attributes.size()!=operations.size())) return 0;
+    plan=new("rows");
+    cursor=address; delta=stride;
+    for(int i=0;i<payload.size();i+=row_bytes) begin
+      if(cursor<0 || cursor>=(97'd1<<AW)) return 0;
+      if(!plan.append_bytes(wr,cursor[AW-1:0],id,payload[i:i+row_bytes-1],attr)) return 0;
+      cursor+=delta;
+    end
+    consumed=0;
+    if(enabled.size()) begin
+      foreach(plan.operations[i]) begin
+        operation_t op;
+        op=plan.operations[i];
+        foreach(op.strobes[j]) for(int lane=0;lane<DW/8;lane++) begin
+          if(!op.strobes[j][lane]) continue;
+          if(!enabled[consumed]) begin
+            op.strobes[j][lane]=0;
+            op.beats[j][8*lane+:8]='0;
+          end
+          consumed++;
+        end
+        plan.operations[i]=op;
+      end
+      if(consumed!=payload.size()) return 0;
+    end
+    if(!attributes.size()) repeat(operations.size()) attributes.push_back('0);
+    foreach(plan.operations[i]) begin
+      operations.push_back(plan.operations[i]); attributes.push_back(attr);
+    end
+    return 1;
+  endfunction
+
   // One explicit burst. Byte arrays follow bus transfer order, skipping
   // lanes outside the requested geometry, including unaligned first beats.
   function bit append_burst(input bit wr,input bit [AW-1:0] address,

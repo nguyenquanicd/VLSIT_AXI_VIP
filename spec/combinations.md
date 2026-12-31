@@ -40,3 +40,7 @@ See [response scheduling](response_timing.md) for optional QoS arbitration, per-
 ## Explicit byte bursts
 
 See [Pack and unpack masked AXI byte payloads for explicit burst types](explicit_bursts.md). Runtime qualification remains NOT_RUN.
+
+## Strided spans
+
+See [Plan masked AXI rows across page boundaries with signed strides](strided_rows.md). Runtime qualification remains NOT_RUN.

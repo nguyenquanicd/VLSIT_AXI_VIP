@@ -29,3 +29,7 @@ For the overlapping write and read below enable [order_overlaps](ordering.md) be
 
 
 Runtime qualification remains NOT_RUN.
+
+## Strided spans
+
+See [Plan masked AXI rows across page boundaries with signed strides](strided_rows.md). Runtime qualification remains NOT_RUN.
