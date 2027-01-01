@@ -14,6 +14,8 @@ endfunction
 
 The target converts successful response codes on managed exclusive reads and matching writes to EXOKAY. A failed exclusive write returns OKAY. Error responses and unknown codes pass through. Malformed requests return SLVERR. The responder supplies payloads and delays as usual.
 
+Set `exclusive_granule_bytes` to model a target that monitors an aligned block around the exclusive access. See [configurable reservation granules](exclusive_granule.md) for the wide and compact responders.
+
 ## Reservation lifetime
 
 * An exclusive AR replaces the current reservation for its full ID. The new reservation is vulnerable to interfering writes immediately. It becomes usable after the final successful R handshake. A read error or reset cancels it. A late response to a superseded ticket cannot arm its replacement.

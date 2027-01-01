@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 package axi_responder_pkg;
   timeunit 1ns; timeprecision 1ps;
+  function automatic bit valid_exclusive_granule(input int granule);
+    return !$isunknown(granule) && granule>=0 && granule<=128 &&
+           (granule==0 || (granule & (granule-1))==0);
+  endfunction
+
   class packet;
     longint unsigned ticket;
     int unsigned epoch;
@@ -49,6 +54,8 @@ interface axi_responder_if  (
 
   packet awq[$],arq[$],bq[$];
   bit automatic_exclusive=1;
+  int exclusive_granule_bytes=0;
+  int unsigned active_exclusive_granule;
   packet reservation[bit[3:0]];
   function automatic longint unsigned lower_bound(packet a);
     longint unsigned unit_size;
@@ -59,6 +66,36 @@ interface axi_responder_if  (
   function automatic longint unsigned upper_bound(packet a);
     return lower_bound(a)+((a.meta[4:3]==0?1:a.count)<<a.meta[2:0])-1;
   endfunction
+  function automatic bit strobed_reservation_overlap(packet wr, packet rd);
+    longint unsigned size, span, first_byte, wrap_base, word_base, byte_address;
+    longint unsigned watch_mask, watch_low, watch_high;
+    int unsigned read_span;
+    read_span=rd.count << rd.meta[2:0];
+    watch_mask=64'(active_exclusive_granule)-1;
+    if(read_span>active_exclusive_granule) watch_mask=64'(read_span)-1;
+    watch_low=lower_bound(rd) & ~watch_mask;
+    watch_high=upper_bound(rd) | watch_mask;
+    size=64'd1 << wr.meta[2:0];
+    span=size*wr.count;
+    first_byte=wr.address & ~(size-1);
+    wrap_base=lower_bound(wr);
+    foreach(wr.mask[i]) begin
+      word_base=first_byte;
+      case(wr.meta[4:3])
+        1: word_base+=i*size;
+        2: word_base=wrap_base+(first_byte-wrap_base+i*size)%span;
+        default: ;
+      endcase
+      word_base &= ~64'd3;
+      for(int lane=0; lane<4; lane++) begin
+        byte_address=word_base+lane;
+        if(wr.mask[i][lane]===1'b1 && byte_address>=watch_low &&
+           byte_address<=watch_high) return 1;
+      end
+    end
+    return 0;
+  endfunction
+
   function automatic void resolve_write(packet a);
     packet previous;
     bit matched;
@@ -68,13 +105,17 @@ interface axi_responder_if  (
       matched=previous.address==a.address && previous.count==a.count && previous.meta==a.meta;
       reservation.delete(a.id[3:0]);
     end
-    a.side.push_back(!a.meta[5] || matched);
-    if(a.meta[5] && !matched) return;
+    a.side.push_back((!a.meta[5] || matched) &&
+                     (active_exclusive_granule==0 || a.code<2));
+    if((a.meta[5] && !matched) ||
+       (active_exclusive_granule!=0 && a.code>=2)) return;
     if(matched && !a.code) a.code=1;
     for(int j=0;j<16;j++) if(reservation.exists(j)) begin
       previous=reservation[j];
-      if(lower_bound(a)<=upper_bound(previous) && lower_bound(previous)<=upper_bound(a))
-        reservation.delete(j);
+      if(active_exclusive_granule!=0) begin
+        if(strobed_reservation_overlap(a,previous)) reservation.delete(j);
+      end else if(lower_bound(a)<=upper_bound(previous) &&
+                  lower_bound(previous)<=upper_bound(a)) reservation.delete(j);
     end
   endfunction
   int unsigned depth=16;
@@ -153,7 +194,9 @@ interface axi_responder_if  (
   endtask
 
   task automatic respond();
-    packet q,r;
+    if(!valid_exclusive_granule(exclusive_granule_bytes))
+      $fatal(1,"exclusive_granule_bytes must be zero or a power of two through 128");
+    active_exclusive_granule=exclusive_granule_bytes;
     fork
       accept_aw();
       accept_ar();

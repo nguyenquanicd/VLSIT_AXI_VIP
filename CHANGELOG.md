@@ -2,6 +2,8 @@
 
 Initial unverified initiator and pin monitor preview.
 
+Managed wide and compact responders can monitor configurable aligned exclusive reservation granules, with byte-strobe invalidation for the configured block.
+
 ## Unreleased block API
 
 Aligned narrow and full-width FIXED, INCR and WRAP bursts with IDs, byte strobes, per-beat responses and independent write channels. Verification deferred.

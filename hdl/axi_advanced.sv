@@ -556,6 +556,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   int unsigned max_outstanding=32,max_buffered_w=512;
   bit stall_aw,stall_ar,stall_w,allow_interleave=1;
   bit automatic_exclusive=0;
+  int exclusive_granule_bytes=0;
   bit prioritize_qos=0;
   int unsigned qos_age_limit=16;
   typedef bit [IW-1:0] source_id_t;
@@ -578,10 +579,25 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
 
   // Only strobed bytes can invalidate a monitor. Carry the page base at
   // full address width, even for a 64-bit address at the end of memory.
-  function automatic bit touches(input operation_t wr,rd);
-    extent_t area,written;
+  function automatic extent_t reservation_extent(input operation_t rd,
+      input int unsigned granule);
+    extent_t area;
+    int unsigned span;
+    bit [AW-1:0] mask;
+    area=extent(rd);
+    if(granule==0) return area;
+    span=rd.beats.size() << rd.size;
+    if(span>granule) granule=span;
+    mask=AW'(granule-1);
+    area.low &= ~mask;
+    area.high |= mask;
+    return area;
+  endfunction
+
+  function automatic bit touches(input operation_t wr,input extent_t area);
+    extent_t written;
     bit [AW-1:0] word_base,byte_address;
-    area=extent(rd); written=extent(wr);
+    written=extent(wr);
     if(area.high<written.low || written.high<area.low) return 0;
     foreach(wr.beats[j]) begin
       word_base=beat_word(wr,j);
@@ -785,6 +801,10 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     tag_t active_b,active_r,hold_read,t;
     int nr,nw;
     bit take_aw,take_ar,take_w,take_b,take_r;
+    int unsigned granule;
+    if(!axi_responder_pkg::valid_exclusive_granule(exclusive_granule_bytes))
+      $fatal(1,"exclusive_granule_bytes must be zero or a power of two through 128");
+    granule=exclusive_granule_bytes;
     nr=0; nw=0; local_store=sparse_mode; manage=automatic_exclusive || local_store;
     forever begin
       @(negedge clk);
@@ -924,7 +944,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
             if(q.write_permitted) begin
               invalidate_ids.delete();
               foreach(reservations[id]) begin
-                if(touches(q.op,reservations[id].op)) invalidate_ids.push_back(id);
+                if(touches(q.op,reservation_extent(reservations[id].op,granule)))
+                  invalidate_ids.push_back(id);
               end
               foreach(invalidate_ids[j]) begin
                 reservations.delete(invalidate_ids[j]); armed.delete(invalidate_ids[j]);
