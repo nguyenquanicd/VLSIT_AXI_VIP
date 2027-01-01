@@ -7,5 +7,6 @@ hdl/axi_if.sv
 hdl/axi_responder_if.sv
 hdl/axi_advanced.sv
 hdl/axi_lite.sv
+hdl/axi_to_lite.sv
 uvm/axi_vip_pkg.sv
 examples/passive/axi_passive.sv

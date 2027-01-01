@@ -140,3 +140,7 @@ See [Mixed sparse and external AXI regions](spec/mixed_regions.md). Runtime qual
 ## AXI4-Lite pin profile
 
 Added 32/64-bit Lite pins, manager and subordinate links, ordered ID reflection, passive checks, and a UVM single-beat sequence. [Integration](spec/axi4_lite.md). Runtime qualification deferred.
+
+## AXI4 burst conversion to AXI4-Lite
+
+Added independent read/write conversion, FIXED/INCR/WRAP address progression, width and byte-lane mapping, response aggregation, and exclusive-write failure semantics. [Integration](spec/axi_to_lite.md). Runtime qualification deferred.
