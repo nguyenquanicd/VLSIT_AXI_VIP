@@ -16,6 +16,8 @@ The target converts successful response codes on managed exclusive reads and mat
 
 Set `exclusive_granule_bytes` to model a target that monitors an aligned block around the exclusive access. See [configurable reservation granules](exclusive_granule.md) for the wide and compact responders.
 
+In sparse mode, a configured [region can disable exclusive monitoring](mixed_regions.md#exclusive-monitor-support). A successful exclusive access in that window returns OKAY under ordinary read or write semantics.
+
 ## Reservation lifetime
 
 * An exclusive AR replaces the current reservation for its full ID. The new reservation is vulnerable to interfering writes immediately. It becomes usable after the final successful R handshake. A read error or reset cancels it. A late response to a superseded ticket cannot arm its replacement.

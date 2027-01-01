@@ -190,6 +190,7 @@ package axi_bus_types_pkg;
       bit exclusive;
       bit malformed;
       bit managed_exclusive,write_permitted;
+      bit exclusive_unsupported;
     } request_t;
     typedef struct {
       longint unsigned ticket;
@@ -611,6 +612,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   function automatic logic [1:0] resolve_code(input request_t req,input logic [1:0] code);
     if(req.malformed) return 2'b10;
     if(!req.managed_exclusive || !req.exclusive || $isunknown(code) || code[1]) return code;
+    if(req.exclusive_unsupported) return 2'b00;
     return (!req.op.write_en || req.write_permitted)?2'b01:2'b00;
   endfunction
   longint unsigned next_ticket=1,discarded_replies=0;
@@ -644,7 +646,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     sparse_addr_t low,high;
     bit readable,writable;
     int unsigned latency,gap;
-    bit external_reply;
+    bit external_reply,supports_exclusive;
   } sparse_region_t;
   sparse_region_t sparse_regions[$];
   logic [7:0] sparse_bytes[sparse_addr_t];
@@ -705,24 +707,26 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   endfunction
 
   function automatic void add_sparse_region(input sparse_addr_t low,high,
-      input bit readable,writable,input int unsigned latency=0,gap=0,input bit external_reply=0);
+      input bit readable,writable,input int unsigned latency=0,gap=0,
+      input bit external_reply=0,supports_exclusive=1);
     sparse_region_t region;
     if(target_running || low>high) $fatal(1,"Invalid or late AXI sparse region");
     foreach(sparse_regions[i])
       if(low<=sparse_regions[i].high && high>=sparse_regions[i].low)
         $fatal(1,"Overlapping AXI sparse regions");
-    region='{low,high,readable,writable,latency,gap,external_reply};
+    region='{low,high,readable,writable,latency,gap,external_reply,supports_exclusive};
     sparse_regions.push_back(region);
   endfunction
 
   function automatic void add_external_region(input sparse_addr_t low,high,
-      input bit readable=1,writable=1);
-    add_sparse_region(low,high,readable,writable,0,0,1);
+      input bit readable=1,writable=1,supports_exclusive=1);
+    add_sparse_region(low,high,readable,writable,0,0,1,supports_exclusive);
   endfunction
 
   function automatic logic [1:0] sparse_decode(input request_t q,output sparse_region_t region);
     extent_t area;
     region='{default:0};
+    region.supports_exclusive=1;
     if(q.malformed) return 2'b10;
     area=extent(q.op);
     if(!sparse_regions.size()) return 2'b00;
@@ -889,17 +893,19 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       if(take_ar) begin
         q=sample_address(0); t=q.ticket;
         q.managed_exclusive=manage;
-        if(manage && q.exclusive) begin
+        local_code=2'b00;
+        if(local_store) local_code=sparse_decode(q,local_region);
+        q.exclusive_unsupported=q.exclusive && local_store && local_code==0 &&
+                                !local_region.supports_exclusive;
+        if(manage && q.exclusive && !q.exclusive_unsupported) begin
           reservations.delete(q.op.id); armed.delete(q.op.id);
-          if(!q.malformed) begin
+          if(!q.malformed && local_code==0) begin
             reservations[q.op.id]=q; armed[q.op.id]=0;
           end
         end
         transactions[t]=q; progress[t]=0;
         if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
         order_r[q.op.id].push_back(t); nr++;
-        local_code=2'b00;
-        if(local_store) local_code=sparse_decode(q,local_region);
         if(!local_store || (local_code==0 && local_region.external_reply)) begin
           external_tickets[t]=1; captured.put(q);
         end else begin
@@ -921,17 +927,20 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
           void'(aw_fifo.pop_front()); q=transactions[t];
           q.malformed|=beat_in.last!==1 || progress[t]!=q.op.beats.size() || !legal_operation(q.op);
           q.managed_exclusive=manage;
-          q.write_permitted=!q.malformed && !q.exclusive;
-          if(manage) begin
+          if(manage)
             foreach(q.op.strobes[j]) if($isunknown(q.op.strobes[j])) q.malformed=1;
-            if(q.malformed) q.write_permitted=0;
-            if(q.exclusive && reservations.exists(q.op.id)) begin
+          local_code=2'b00;
+          if(local_store) local_code=sparse_decode(q,local_region);
+          q.exclusive_unsupported=q.exclusive && local_store && local_code==0 &&
+                                  !local_region.supports_exclusive;
+          q.write_permitted=!q.malformed && (!q.exclusive || q.exclusive_unsupported);
+          if(manage) begin
+            if(q.exclusive && !q.exclusive_unsupported && reservations.exists(q.op.id)) begin
               q.write_permitted=!q.malformed && armed[q.op.id] &&
                                 same_reservation(reservations[q.op.id],q);
               reservations.delete(q.op.id); armed.delete(q.op.id);
             end
             if(local_store) begin
-              local_code=sparse_decode(q,local_region);
               if(!local_code[1] && !local_region.external_reply &&
                  q.write_permitted && sparse_faults.size()) begin
                 foreach(q.op.beats[j]) begin
