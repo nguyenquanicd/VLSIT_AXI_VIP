@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Same-clock AXI4 to AXI4-Lite conversion. Read and write directions are independent.
 module axi_to_lite #(
-  parameter int AW=40,DW=128,IW=8,LAW=AW,LDW=32,LIW=0
+  parameter int AW=40,DW=128,IW=8,LAW=AW,LDW=32,LIW=0,
+  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW)
 ) (axi_wide_if full, axi_lite_if.manager lite);
   timeunit 1ns; timeprecision 1ps;
   localparam int FB=DW/8,LB=LDW/8;
@@ -40,7 +41,7 @@ module axi_to_lite #(
 
   initial begin
     if(AW<12 || AW>64 || LAW<1 || LAW>64 || IW<1 || LIW<0 ||
-       !(LDW inside {32,64}) || DW<LDW || DW>1024 || (DW & (DW-1)))
+       !(LDW inside {32,64}) || DW<8 || DW>1024 || (DW & (DW-1)))
       $fatal(1,"AXI4 to AXI4-Lite geometry");
     if($bits(full.awaddr)!=AW || $bits(full.wdata)!=DW || $bits(full.awid)!=IW ||
        $bits(lite.awaddr)!=LAW || $bits(lite.wdata)!=LDW ||
@@ -139,11 +140,13 @@ module axi_to_lite #(
   assign full.rid=read_cmd.id,full.rresp=r_code,full.rdata=r_data;
   assign full.rlast=r_left==1,full.ruser='0;
 
-  assign lite.awaddr=LAW'(w_piece),lite.awprot=write_cmd.prot,lite.awid='0;
+  assign lite.awaddr=LAW'(ALIGN_LITE_ADDRESSES ? align_down(w_piece,LB) : w_piece),
+         lite.awprot=write_cmd.prot,lite.awid='0;
   assign lite.awvalid=alive && w_state==W_LITE_SEND && w_aw_pending;
   assign lite.wvalid=alive && w_state==W_LITE_SEND && w_data_pending;
   assign lite.bready=alive && w_state==W_LITE_RESP;
-  assign lite.araddr=LAW'(r_piece),lite.arprot=read_cmd.prot,lite.arid='0;
+  assign lite.araddr=LAW'(ALIGN_LITE_ADDRESSES ? align_down(r_piece,LB) : r_piece),
+         lite.arprot=read_cmd.prot,lite.arid='0;
   assign lite.arvalid=alive && r_state==R_LITE_SEND;
   assign lite.rready=alive && r_state==R_LITE_RESP;
 

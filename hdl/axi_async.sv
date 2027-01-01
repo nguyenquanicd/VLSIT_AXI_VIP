@@ -246,7 +246,8 @@ endmodule
 
 module axi_to_lite_async #(
   parameter int AW=40,DW=128,IW=8,LAW=AW,LDW=32,LIW=0,
-  parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2
+  parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2,
+  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW)
 )(
   axi_wide_if full,
   axi_lite_if lite,
@@ -261,8 +262,8 @@ module axi_to_lite_async #(
     .upstream_link_rst_n(full_link_rst_n),.downstream_link_rst_n()
   );
 
-  axi_to_lite #(.AW(AW),.DW(DW),.IW(IW),.LAW(LAW),.LDW(LDW),.LIW(LIW))
-    converter(full,local_lite);
+  axi_to_lite #(.AW(AW),.DW(DW),.IW(IW),.LAW(LAW),.LDW(LDW),.LIW(LIW),
+                .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)) converter(full,local_lite);
 
   axi_lite_async_link #(
     .AW(LAW),.DW(LDW),.IW(LIW),.AW_DEPTH(AW_DEPTH),.W_DEPTH(W_DEPTH),
@@ -271,4 +272,54 @@ module axi_to_lite_async #(
     .upstream(local_lite),.downstream(lite),
     .upstream_link_rst_n(),.downstream_link_rst_n(lite_link_rst_n)
   );
+endmodule
+
+
+// Project native Lite manager traffic onto the burst converter's single-beat path.
+module axi_lite_width_adapter #(
+  parameter int UAW=32,UDW=32,UIW=0,DAW=UAW,DDW=64,DIW=0,
+  parameter bit ASYNC=0,ALIGN_LITE_ADDRESSES=(UDW<DDW),
+  parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2
+)(
+  axi_lite_if upstream,downstream,
+  output wire upstream_link_rst_n,downstream_link_rst_n
+);
+  timeunit 1ns; timeprecision 1ps;
+  localparam int FULL_AW=UAW<12 ? 12 : UAW;
+  localparam int FULL_IW=UIW>0 ? UIW : 1;
+  axi_wide_if #(FULL_AW,UDW,FULL_IW) command_bus(upstream.clk,upstream.rst_n);
+  axi_lite_fixed_attributes #(UDW) fixed_attributes(command_bus);
+
+  initial if(upstream.AW!=UAW || upstream.DW!=UDW || upstream.IW!=UIW ||
+             downstream.AW!=DAW || downstream.DW!=DDW || downstream.IW!=DIW)
+    $fatal(1,"AXI4-Lite width adapter port geometry mismatch");
+
+  assign command_bus.awaddr=FULL_AW'(upstream.awaddr),command_bus.awprot=upstream.awprot;
+  assign command_bus.awid=UIW ? upstream.awid : '0;
+  assign command_bus.awvalid=upstream.awvalid,upstream.awready=command_bus.awready;
+  assign command_bus.wdata=upstream.wdata,command_bus.wstrb=upstream.wstrb;
+  assign command_bus.wvalid=upstream.wvalid,upstream.wready=command_bus.wready;
+  assign upstream.bresp=command_bus.bresp,upstream.bid=UIW ? command_bus.bid : '0;
+  assign upstream.bvalid=command_bus.bvalid,command_bus.bready=upstream.bready;
+  assign command_bus.araddr=FULL_AW'(upstream.araddr),command_bus.arprot=upstream.arprot;
+  assign command_bus.arid=UIW ? upstream.arid : '0;
+  assign command_bus.arvalid=upstream.arvalid,upstream.arready=command_bus.arready;
+  assign upstream.rdata=command_bus.rdata,upstream.rresp=command_bus.rresp;
+  assign upstream.rid=UIW ? command_bus.rid : '0;
+  assign upstream.rvalid=command_bus.rvalid,command_bus.rready=upstream.rready;
+
+  if(ASYNC) begin : independent_clocks
+    axi_to_lite_async #(
+      .AW(FULL_AW),.DW(UDW),.IW(FULL_IW),.LAW(DAW),.LDW(DDW),.LIW(DIW),
+      .AW_DEPTH(AW_DEPTH),.W_DEPTH(W_DEPTH),.B_DEPTH(B_DEPTH),.AR_DEPTH(AR_DEPTH),
+      .R_DEPTH(R_DEPTH),.SYNC_STAGES(SYNC_STAGES),.ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)
+    ) converter(command_bus,downstream,upstream_link_rst_n,downstream_link_rst_n);
+  end else begin : common_clock
+    assign upstream_link_rst_n=upstream.rst_n && downstream.rst_n;
+    assign downstream_link_rst_n=upstream_link_rst_n;
+    axi_to_lite #(
+      .AW(FULL_AW),.DW(UDW),.IW(FULL_IW),.LAW(DAW),.LDW(DDW),.LIW(DIW),
+      .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)
+    ) converter(command_bus,downstream);
+  end
 endmodule
