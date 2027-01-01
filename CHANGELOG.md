@@ -136,3 +136,7 @@ See [Skip AXI operations when required successful responses are missing](spec/su
 ## Mixed sparse and external AXI regions
 
 See [Mixed sparse and external AXI regions](spec/mixed_regions.md). Runtime qualification remains NOT_RUN.
+
+## AXI4-Lite pin profile
+
+Added 32/64-bit Lite pins, manager and subordinate links, ordered ID reflection, passive checks, and a UVM single-beat sequence. [Integration](spec/axi4_lite.md). Runtime qualification deferred.

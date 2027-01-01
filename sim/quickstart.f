@@ -6,5 +6,6 @@ hdl/axi_checker.sv
 hdl/axi_if.sv
 hdl/axi_responder_if.sv
 hdl/axi_advanced.sv
+hdl/axi_lite.sv
 uvm/axi_vip_pkg.sv
 examples/quickstart/axi_quickstart.sv

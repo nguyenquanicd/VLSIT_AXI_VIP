@@ -76,3 +76,7 @@ See [USER channels](user_channels.md) for independent widths, beat queues, exclu
 ## Explicit byte bursts
 
 See [Pack and unpack masked AXI byte payloads for explicit burst types](explicit_bursts.md). Runtime qualification remains NOT_RUN.
+
+## AXI4-Lite pin links
+
+See [AXI4-Lite](axi4_lite.md) for direct pin interfaces, ID reflection and the single-beat UVM sequence.

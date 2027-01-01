@@ -269,6 +269,40 @@ class axi_wide_seq #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) exte
   endtask
 endclass
 
+// Use the same driver and scoreboard data for native AXI4-Lite pin links.
+class axi_lite_seq #(int AW=32,DW=32,IW=0)
+    extends axi_wide_seq #((AW<12?12:AW),DW,(IW>0?IW:1));
+  typedef axi_lite_seq #(AW,DW,IW) self_t;
+  typedef axi_bus_types_pkg::geometry #((AW<12?12:AW),DW,(IW>0?IW:1)) types_t;
+  typedef types_t::operation_t operation_t;
+  typedef types_t::attributes_t attributes_t;
+  localparam int ID_BITS=IW>0?IW:1;
+  `uvm_object_param_utils(self_t)
+
+  function new(string name="axi_lite_seq");
+    super.new(name);
+  endfunction
+
+  function bit append_access(input bit write_en,input logic [AW-1:0] address,
+      input logic [DW-1:0] data='0,input logic [DW/8-1:0] strobes='1,
+      input logic [2:0] prot='0,input logic [ID_BITS-1:0] id='0);
+    operation_t op;
+    attributes_t attrs;
+    if(command==null || AW<1 || AW>64 || !(DW inside {32,64}) || IW<0 ||
+       $isunknown({address,prot,id}) || (IW==0 && id!=0) ||
+       (command.attributes.size() && command.attributes.size()!=command.operations.size())) return 0;
+    op.write_en=write_en; op.address=address; op.id=id; op.kind=1; op.size=$clog2(DW/8);
+    op.beats.push_back(write_en?data:'0);
+    if(write_en) op.strobes.push_back(strobes);
+    if(!types_t::legal_operation(op)) return 0;
+    if(!command.attributes.size()) repeat(command.operations.size()) command.attributes.push_back('0);
+    attrs='0; attrs.prot=prot;
+    command.attributes.push_back(attrs);
+    command.operations.push_back(op);
+    return 1;
+  endfunction
+endclass
+
 // One exclusive read followed by a byte-masked conditional write.
 // The sequencer remains available between operations to permit contention.
 class axi_wide_rmw_seq #(int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=0,RUW=0) extends uvm_sequence #(axi_wide_item #(AW,DW,IW,AWUW,WUW,BUW,ARUW,RUW));
