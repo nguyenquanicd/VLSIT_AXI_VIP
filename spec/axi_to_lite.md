@@ -1,6 +1,6 @@
 # AXI4 burst conversion to AXI4-Lite
 
-`axi_to_lite` connects the existing full AXI4 interface to the AXI4-Lite pin interface. The link uses one common clock, with reset clearing both directions. Set the full geometry with `AW`, `DW` and `IW`. Set the Lite geometry with `LAW`, `LDW` and `LIW`. The full data width must equal or exceed the 32- or 64-bit Lite data width. Optional Lite ID signals use ID zero and responses must reflect it.
+`axi_to_lite` connects the existing full AXI4 interface to the AXI4-Lite pin interface. The link uses one common clock, with reset clearing both directions. Use [axi_to_lite_async](async_link.md#asynchronous-axi4-to-axi4-lite-conversion) when the manager and subordinate have independent clocks. Set the full geometry with `AW`, `DW` and `IW`. Set the Lite geometry with `LAW`, `LDW` and `LIW`. The full data width must equal or exceed the 32- or 64-bit Lite data width. Optional Lite ID signals use ID zero and responses must reflect it.
 
 ~~~systemverilog
 axi_wide_if #(32,128,4) manager_bus(clk,rst_n);

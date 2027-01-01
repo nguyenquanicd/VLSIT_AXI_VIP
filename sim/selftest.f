@@ -8,6 +8,7 @@ hdl/axi_responder_if.sv
 hdl/axi_advanced.sv
 hdl/axi_lite.sv
 hdl/axi_to_lite.sv
+hdl/axi_async.sv
 uvm/axi_vip_pkg.sv
 selftest/tests/axi_item_test.sv
 +incdir+selftest

@@ -6,3 +6,4 @@ hdl/axi_responder_if.sv
 hdl/axi_advanced.sv
 hdl/axi_lite.sv
 hdl/axi_to_lite.sv
+hdl/axi_async.sv

@@ -28,6 +28,6 @@ axi_lite_target_link #(20,64,3,8) target_link(pins,target_bus);
 axi_lite_monitor_link #(20,64,3) observe_link(pins,monitor_bus);
 ~~~
 
-For a DUT integration, connect only the testbench role and passive observer needed at that boundary. The links provide direct interoperability for single-beat accesses that already fit the AXI4-Lite subset. See [AXI4 burst conversion](axi_to_lite.md) for burst splitting and data-width conversion. Runtime qualification is deferred.
+For a DUT integration, connect only the testbench role and passive observer needed at that boundary. The links provide direct interoperability for single-beat accesses that already fit the AXI4-Lite subset. See [AXI4 burst conversion](axi_to_lite.md) for burst splitting and data-width conversion, or [asynchronous AXI links](async_link.md) for independent clocks. Runtime qualification is deferred.
 
 [Arm IHI 0022H.c, AXI4-Lite definition and ID reflection](https://documentation-service.arm.com/static/602a9df190ee6824a1e02b98#page=120)
