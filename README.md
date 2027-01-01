@@ -139,3 +139,7 @@ See [Order AXI wide operations by explicit response dependencies](spec/explicit_
 ## Success-dependent AXI operations
 
 See [Skip AXI operations when required successful responses are missing](spec/success_dependencies.md). Runtime qualification remains NOT_RUN.
+
+## Mixed sparse and external AXI regions
+
+See [Mixed sparse and external AXI regions](spec/mixed_regions.md). Runtime qualification remains NOT_RUN.

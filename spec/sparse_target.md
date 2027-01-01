@@ -1,6 +1,6 @@
 # AXI wide sparse responder
 
-Configure the interface before starting target(). Set sparse_mode to let the interface own all replies for an epoch. Leave it clear for external mailbox or UVM policies. Never start a second target or feed pending in sparse mode.
+Configure the interface before starting target(). Set sparse_mode for built-in storage. Use external regions to share the same target with a mailbox or UVM policy. Leave sparse_mode clear to send all requests to the external policy.
 
 ```systemverilog
   logic clk,rst_n;
@@ -34,3 +34,7 @@ This responder provides stimulus only. Independent RTL qualification is still re
 ## Sparse beat faults
 
 See [Inject sparse AXI response errors by active byte and beat index](beat_faults.md). Runtime qualification remains NOT_RUN.
+
+## Mixed sparse and external AXI regions
+
+See [Mixed sparse and external AXI regions](mixed_regions.md). Runtime qualification remains NOT_RUN.

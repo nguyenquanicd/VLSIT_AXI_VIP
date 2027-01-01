@@ -628,6 +628,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     sparse_addr_t low,high;
     bit readable,writable;
     int unsigned latency,gap;
+    bit external_reply;
   } sparse_region_t;
   sparse_region_t sparse_regions[$];
   logic [7:0] sparse_bytes[sparse_addr_t];
@@ -688,14 +689,19 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
   endfunction
 
   function automatic void add_sparse_region(input sparse_addr_t low,high,
-      input bit readable,writable,input int unsigned latency=0,gap=0);
+      input bit readable,writable,input int unsigned latency=0,gap=0,input bit external_reply=0);
     sparse_region_t region;
     if(target_running || low>high) $fatal(1,"Invalid or late AXI sparse region");
     foreach(sparse_regions[i])
       if(low<=sparse_regions[i].high && high>=sparse_regions[i].low)
         $fatal(1,"Overlapping AXI sparse regions");
-    region='{low,high,readable,writable,latency,gap};
+    region='{low,high,readable,writable,latency,gap,external_reply};
     sparse_regions.push_back(region);
+  endfunction
+
+  function automatic void add_external_region(input sparse_addr_t low,high,
+      input bit readable=1,writable=1);
+    add_sparse_region(low,high,readable,writable,0,0,1);
   endfunction
 
   function automatic logic [1:0] sparse_decode(input request_t q,output sparse_region_t region);
@@ -713,8 +719,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     return 2'b11;
   endfunction
 
-  task automatic sparse_respond(input request_t q,input sparse_region_t region,
-                                input logic [1:0] code);
+  function automatic reply_t sparse_response(input request_t q,input sparse_region_t region,
+                                             input logic [1:0] code);
     reply_t r;
     sparse_addr_t base,addr;
     logic [DW-1:0] word_value;
@@ -756,8 +762,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       end
       if(failed) sparse_errors++;
     end
-    pending.put(r);
-  endtask
+    return r;
+  endfunction
 
   task automatic target_epoch();
     typedef longint unsigned tag_t;
@@ -775,7 +781,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
     int progress[tag_t];
     int unsigned age[tag_t];
     int pick[2],score[2];
-    bit posted[tag_t];
+    bit external_tickets[tag_t];
     tag_t active_b,active_r,hold_read,t;
     int nr,nw;
     bit take_aw,take_ar,take_w,take_b,take_r;
@@ -787,7 +793,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       wready=!stall_w && w_fifo.size()<max_buffered_w;
       while(pending.try_get(response)) begin
         t=response.ticket;
-        if(!posted.exists(t) || replies.exists(t)) begin discarded_replies++; continue; end
+        if(!external_tickets.exists(t) || replies.exists(t)) begin discarded_replies++; continue; end
         replies[t]=response; age[t]=0; scheduled.push_back(t);
       end
       // Rank only eligible ID heads. A stalled output never re-arbitrates.
@@ -835,7 +841,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
       if(take_b) begin
         t=active_b; void'(order_b[bid].pop_front()); nw--;
         if(!order_b[bid].size()) order_b.delete(bid);
-        transactions.delete(t); replies.delete(t); posted.delete(t);
+        transactions.delete(t); replies.delete(t); external_tickets.delete(t);
         progress.delete(t);
       end
       if(take_r) begin
@@ -848,7 +854,7 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
         if(rlast) begin
           void'(order_r[rid].pop_front()); nr--; hold_read=0;
           if(!order_r[rid].size()) order_r.delete(rid);
-          transactions.delete(t); replies.delete(t); posted.delete(t); progress.delete(t);
+          transactions.delete(t); replies.delete(t); external_tickets.delete(t); progress.delete(t);
         end else begin
           if(progress[t]<replies[t].r_gaps.size())
             replies[t].delay_cycles=replies[t].r_gaps[progress[t]];
@@ -871,11 +877,15 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
         end
         transactions[t]=q; progress[t]=0;
         if(!order_r.exists(q.op.id)) order_r[q.op.id]={};
-        order_r[q.op.id].push_back(t); posted[t]=1; nr++;
-        if(local_store) begin
-          local_code=sparse_decode(q,local_region);
-          sparse_respond(q,local_region,local_code);
-        end else captured.put(q);
+        order_r[q.op.id].push_back(t); nr++;
+        local_code=2'b00;
+        if(local_store) local_code=sparse_decode(q,local_region);
+        if(!local_store || (local_code==0 && local_region.external_reply)) begin
+          external_tickets[t]=1; captured.put(q);
+        end else begin
+          replies[t]=sparse_response(q,local_region,local_code);
+          age[t]=0; scheduled.push_back(t);
+        end
       end
       if(take_w) w_fifo.push_back({wdata,wstrb,wlast,wuser});
       while(aw_fifo.size() && w_fifo.size()) begin
@@ -902,7 +912,8 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
             end
             if(local_store) begin
               local_code=sparse_decode(q,local_region);
-              if(!local_code[1] && q.write_permitted && sparse_faults.size()) begin
+              if(!local_code[1] && !local_region.external_reply &&
+                 q.write_permitted && sparse_faults.size()) begin
                 foreach(q.op.beats[j]) begin
                   local_code=sparse_beat_fault(q,j);
                   if(local_code[1]) break;
@@ -920,9 +931,13 @@ interface axi_wide_if #(parameter int AW=40,DW=128,IW=8,AWUW=0,WUW=0,BUW=0,ARUW=
               end
             end
           end
-          transactions[t]=q; posted[t]=1;
-          if(local_store) sparse_respond(q,local_region,local_code);
-          else captured.put(q);
+          transactions[t]=q;
+          if(!local_store || (local_code==0 && local_region.external_reply)) begin
+            external_tickets[t]=1; captured.put(q);
+          end else begin
+            replies[t]=sparse_response(q,local_region,local_code);
+            age[t]=0; scheduled.push_back(t);
+          end
         end
       end
       // Keep response pins stable through the sampling edge.

@@ -94,3 +94,7 @@ See [response scheduling](response_timing.md) for optional QoS arbitration, per-
 ## Optional wide storage policy
 
 The [sparse AXI responder](sparse_target.md) supplies replies, enforces region permissions and manages exclusive writes when sparse_mode is enabled. External reply handling remains the default.
+
+## Mixed sparse and external AXI regions
+
+See [Mixed sparse and external AXI regions](mixed_regions.md). Runtime qualification remains NOT_RUN.

@@ -27,3 +27,7 @@ See [reservation tracking, masked updates and retry outcomes](exclusive.md).
 ## Optional wide AXI sidebands
 
 See [USER channels](user_channels.md) for independent widths, beat queues, exclusive retries and passive stall observations.
+
+## Mixed sparse and external AXI regions
+
+See [Mixed sparse and external AXI regions](mixed_regions.md). Runtime qualification remains NOT_RUN.
