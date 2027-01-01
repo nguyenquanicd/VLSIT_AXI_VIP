@@ -32,6 +32,8 @@ axi_to_lite_async #(.AW(32),.DW(128),.IW(4),.LAW(32),.LDW(32))
 
 For native AXI4-Lite pins with different data widths, use [axi_lite_width_adapter](axi_to_lite.md#native-axi4-lite-width-conversion) with `ASYNC=1`.
 
+Both asynchronous converters support [peripheral address windows](axi_to_lite.md#peripheral-address-windows). Address admission runs on the source clock before translated Lite transactions enter the crossing.
+
 The FIFO uses Gray-coded pointers with synchronizer registers. The integration is responsible for CDC constraints, including timing and skew constraints on Gray-pointer crossings and the bundled memory data path. Runtime qualification remains NOT_RUN.
 
 [Arm AMBA AXI specification, independent channels and VALID/READY handshake](https://documentation-service.arm.com/static/6425706579edab6d64fb6f54#page=25)

@@ -25,6 +25,26 @@ Read and write directions can progress independently. Each direction accepts one
 
 The bridge locally rejects invalid widths, lengths, boundaries and out-of-range Lite addresses. It returns DECERR for each beat of a rejected read, and consumes the write beats of a rejected burst before returning DECERR. Invalid WLAST framing or byte strobes are reported as SLVERR. A later malformed write beat does not undo earlier translated writes. For a legal exclusive write, the converter consumes its data and returns OKAY without performing the write, which signals that the exclusive access failed. Exclusive reads return ordinary read responses.
 
+## Peripheral address windows
+
+Set `TRANSLATE_ADDRESS=1` to present a region of the AXI address space in the subordinate's local AXI4-Lite address space. Configure the inclusive `FULL_BASE`, exclusive `FULL_LIMIT` and `LITE_BASE`. The subordinate sees `LITE_BASE + (address - FULL_BASE)`. With the default translation setting disabled, the bridge keeps its existing address path and Lite width checks.
+
+~~~systemverilog
+axi_wide_if #(40,128,4) manager_bus(clk,rst_n);
+axi_lite_if #(12,32) peripheral_bus(clk,rst_n);
+axi_to_lite #(
+  .AW(40), .DW(128), .IW(4), .LAW(12), .LDW(32),
+  .TRANSLATE_ADDRESS(1), .FULL_BASE(40'h0080000000),
+  .FULL_LIMIT(41'h0080001000), .LITE_BASE(12'h000)
+) bridge(manager_bus,peripheral_bus);
+~~~
+
+The example maps the host's 4 KiB window at 0x80000000 to Lite addresses 0x000–0xFFF. Align both ends of the upstream window and the Lite base to a downstream word so that widened or aligned Lite accesses stay inside the mapping. The translated region must fit in the Lite address width.
+
+Before issuing any Lite request, the bridge checks the full byte range of the original FIXED, INCR or WRAP burst against the window. This includes the full wrap region even when the first beat starts partway around it. An out-of-window burst receives local DECERR with the original upstream ID and normal completion framing. The original AXI addresses still determine the 4 KiB boundary, burst progression and source byte lanes. Translation affects the dispatched Lite address, including when `ALIGN_LITE_ADDRESSES` is enabled.
+
+Use the same parameters on `axi_to_lite_async` and `axi_lite_width_adapter` for independent clocks or native Lite traffic. On the native adapter, FULL_BASE and FULL_LIMIT use the upstream Lite address width.
+
 ## Widening to a Lite data bus
 
 A full interface with an 8-, 16- or 32-bit data bus can target a wider Lite interface. The converter uses each beat's byte addresses to select the destination byte lanes. For example, a 32-bit write at byte address `0x104` on a 64-bit Lite target issues AW at `0x100`, with data in `WDATA[63:32]` and the active strobes in `WSTRB[7:4]`. The corresponding read selects the same upper four bytes and returns them in the 32-bit upstream beat. Disabled byte lanes remain disabled on writes. Narrow or unaligned accesses select only the source lanes in the valid byte interval.

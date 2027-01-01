@@ -2,7 +2,11 @@
 // Same-clock AXI4 to AXI4-Lite conversion. Read and write directions are independent.
 module axi_to_lite #(
   parameter int AW=40,DW=128,IW=8,LAW=AW,LDW=32,LIW=0,
-  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW)
+  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW),
+  parameter bit TRANSLATE_ADDRESS=0,
+  parameter logic [AW-1:0] FULL_BASE='0,
+  parameter logic [AW:0] FULL_LIMIT=65'd1<<AW,
+  parameter logic [LAW-1:0] LITE_BASE='0
 ) (axi_wide_if full, axi_lite_if.manager lite);
   timeunit 1ns; timeprecision 1ps;
   localparam int FB=DW/8,LB=LDW/8;
@@ -47,6 +51,12 @@ module axi_to_lite #(
        $bits(lite.awaddr)!=LAW || $bits(lite.wdata)!=LDW ||
        $bits(lite.awid)!=(LIW>0?LIW:1))
       $fatal(1,"AXI4 to AXI4-Lite port width mismatch");
+    if(TRANSLATE_ADDRESS &&
+       ($isunknown({FULL_BASE,FULL_LIMIT,LITE_BASE}) ||
+        address_t'(FULL_LIMIT)<=address_t'(FULL_BASE) || address_t'(FULL_LIMIT)>(65'd1<<AW) ||
+        address_t'(LITE_BASE)+address_t'(FULL_LIMIT)-address_t'(FULL_BASE)>(65'd1<<LAW) ||
+        FULL_BASE%LB || FULL_LIMIT%LB || LITE_BASE%LB))
+      $fatal(1,"AXI4 to AXI4-Lite address window geometry");
   end
 
   function automatic address_t align_down(input address_t addr,input int unsigned width);
@@ -57,6 +67,14 @@ module axi_to_lite #(
     int unsigned bytes;
     bytes=1<<size;
     return align_down(addr,bytes)+bytes;
+  endfunction
+
+  function automatic logic [LAW-1:0] lite_address(input address_t piece);
+    address_t selected;
+    selected=ALIGN_LITE_ADDRESSES ? align_down(piece,LB) : piece;
+    if(TRANSLATE_ADDRESS)
+      selected=selected-address_t'(FULL_BASE)+address_t'(LITE_BASE);
+    return LAW'(selected);
   endfunction
 
   function automatic address_t following_beat(input command_t cmd,input address_t addr);
@@ -90,8 +108,10 @@ module axi_to_lite #(
       end
       default:return 0;
     endcase
-    return (low>>12)==((limit-1)>>12) &&
-           limit<=(65'd1<<AW) && limit<=(65'd1<<LAW);
+    if((low>>12)!=((limit-1)>>12) || limit>(65'd1<<AW)) return 0;
+    if(TRANSLATE_ADDRESS)
+      return low>=address_t'(FULL_BASE) && limit<=address_t'(FULL_LIMIT);
+    return limit<=(65'd1<<LAW);
   endfunction
 
   function automatic bit legal_strobes(input logic [FB-1:0] mask,input address_t start_addr,
@@ -140,12 +160,12 @@ module axi_to_lite #(
   assign full.rid=read_cmd.id,full.rresp=r_code,full.rdata=r_data;
   assign full.rlast=r_left==1,full.ruser='0;
 
-  assign lite.awaddr=LAW'(ALIGN_LITE_ADDRESSES ? align_down(w_piece,LB) : w_piece),
+  assign lite.awaddr=lite_address(w_piece),
          lite.awprot=write_cmd.prot,lite.awid='0;
   assign lite.awvalid=alive && w_state==W_LITE_SEND && w_aw_pending;
   assign lite.wvalid=alive && w_state==W_LITE_SEND && w_data_pending;
   assign lite.bready=alive && w_state==W_LITE_RESP;
-  assign lite.araddr=LAW'(ALIGN_LITE_ADDRESSES ? align_down(r_piece,LB) : r_piece),
+  assign lite.araddr=lite_address(r_piece),
          lite.arprot=read_cmd.prot,lite.arid='0;
   assign lite.arvalid=alive && r_state==R_LITE_SEND;
   assign lite.rready=alive && r_state==R_LITE_RESP;

@@ -247,7 +247,11 @@ endmodule
 module axi_to_lite_async #(
   parameter int AW=40,DW=128,IW=8,LAW=AW,LDW=32,LIW=0,
   parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2,
-  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW)
+  parameter bit ALIGN_LITE_ADDRESSES=(DW<LDW),
+  parameter bit TRANSLATE_ADDRESS=0,
+  parameter logic [AW-1:0] FULL_BASE='0,
+  parameter logic [AW:0] FULL_LIMIT=65'd1<<AW,
+  parameter logic [LAW-1:0] LITE_BASE='0
 )(
   axi_wide_if full,
   axi_lite_if lite,
@@ -263,7 +267,9 @@ module axi_to_lite_async #(
   );
 
   axi_to_lite #(.AW(AW),.DW(DW),.IW(IW),.LAW(LAW),.LDW(LDW),.LIW(LIW),
-                .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)) converter(full,local_lite);
+                .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES),.TRANSLATE_ADDRESS(TRANSLATE_ADDRESS),
+                .FULL_BASE(FULL_BASE),.FULL_LIMIT(FULL_LIMIT),.LITE_BASE(LITE_BASE))
+    converter(full,local_lite);
 
   axi_lite_async_link #(
     .AW(LAW),.DW(LDW),.IW(LIW),.AW_DEPTH(AW_DEPTH),.W_DEPTH(W_DEPTH),
@@ -279,7 +285,11 @@ endmodule
 module axi_lite_width_adapter #(
   parameter int UAW=32,UDW=32,UIW=0,DAW=UAW,DDW=64,DIW=0,
   parameter bit ASYNC=0,ALIGN_LITE_ADDRESSES=(UDW<DDW),
-  parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2
+  parameter int AW_DEPTH=4,W_DEPTH=4,B_DEPTH=4,AR_DEPTH=4,R_DEPTH=4,SYNC_STAGES=2,
+  parameter bit TRANSLATE_ADDRESS=0,
+  parameter logic [UAW-1:0] FULL_BASE='0,
+  parameter logic [UAW:0] FULL_LIMIT=65'd1<<UAW,
+  parameter logic [DAW-1:0] LITE_BASE='0
 )(
   axi_lite_if upstream,downstream,
   output wire upstream_link_rst_n,downstream_link_rst_n
@@ -312,14 +322,17 @@ module axi_lite_width_adapter #(
     axi_to_lite_async #(
       .AW(FULL_AW),.DW(UDW),.IW(FULL_IW),.LAW(DAW),.LDW(DDW),.LIW(DIW),
       .AW_DEPTH(AW_DEPTH),.W_DEPTH(W_DEPTH),.B_DEPTH(B_DEPTH),.AR_DEPTH(AR_DEPTH),
-      .R_DEPTH(R_DEPTH),.SYNC_STAGES(SYNC_STAGES),.ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)
+      .R_DEPTH(R_DEPTH),.SYNC_STAGES(SYNC_STAGES),.ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES),
+      .TRANSLATE_ADDRESS(TRANSLATE_ADDRESS),.FULL_BASE(FULL_AW'(FULL_BASE)),
+      .FULL_LIMIT((FULL_AW+1)'(FULL_LIMIT)),.LITE_BASE(LITE_BASE)
     ) converter(command_bus,downstream,upstream_link_rst_n,downstream_link_rst_n);
   end else begin : common_clock
     assign upstream_link_rst_n=upstream.rst_n && downstream.rst_n;
     assign downstream_link_rst_n=upstream_link_rst_n;
     axi_to_lite #(
       .AW(FULL_AW),.DW(UDW),.IW(FULL_IW),.LAW(DAW),.LDW(DDW),.LIW(DIW),
-      .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES)
+      .ALIGN_LITE_ADDRESSES(ALIGN_LITE_ADDRESSES),.TRANSLATE_ADDRESS(TRANSLATE_ADDRESS),
+      .FULL_BASE(FULL_AW'(FULL_BASE)),.FULL_LIMIT((FULL_AW+1)'(FULL_LIMIT)),.LITE_BASE(LITE_BASE)
     ) converter(command_bus,downstream);
   end
 endmodule
